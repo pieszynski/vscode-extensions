@@ -18,7 +18,8 @@
   "extensionDependencies": [
     "ms-mssql.mssql"
   ],
-  "main": "./dist/extension.js",
+  "type": "module",
+  "main": "./dist/extension.cjs",
   "contributes": {
     "commands": [
       {
@@ -30,7 +31,8 @@
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.cjs",
     "build": "npm run check && npm run bundle",
     "vscode:prepublish": "npm run build",
     "package": "vsce package"

@@ -2,7 +2,7 @@
 
 SQL Server code completion for VS Code, shown as ghost text.
 
-- **Status:** requirements agreed, prototype done and the design holds, see [section 10](#10-plan)
+- **Status:** requirements agreed, prototype and core done, see [section 10](#10-plan)
 - **Date:** 2026-12-29
 - **Requires:** Microsoft's [`ms-mssql.mssql`](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension
 
@@ -41,6 +41,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q12 | When do we ask for access to connections? | Only when the user clicks the status bar item, never as a surprise popup. |
 | Q13 | What if the connection isn't saved in mssql? | Show "save this connection to get suggestions" in the status bar. |
 | Q14 | Which licence? | AGPL-3.0-only, same as `uzywasie`. |
+| Q15 | What if the user starts with the new table, e.g. `on b.`? | Suggest the flipped condition, `b.userid = a.id`. |
 
 ## 4. Scope
 
@@ -48,7 +49,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 
 - `JOIN ... ON` with any join type that takes `ON`, in `SELECT`, `UPDATE` and `DELETE`
 - Tables with or without an alias, with or without a schema, with or without `[brackets]`
-- Queries with several joins, where the new table can join to any earlier table in the same `FROM`
+- Queries with several joins, where the new table can join to any earlier table that SQL Server allows in that `ON`. Tables separated by a comma are not allowed there.
 - Foreign keys with several columns
 - Self-joins, e.g. `employee.manager_id` to `employee.id`
 - Unfinished SQL, and files with several statements
@@ -71,24 +72,27 @@ Sections 5.1 to 5.3 describe the join completion. Sections 5.4 and 5.5 apply to 
 ### 5.1 Finding candidates
 
 1. **Foreign keys**, in either direction. A key with several columns produces the whole condition, joined with `AND`.
-2. **Names**, only if the two tables have no foreign key between them. One side must be a single-column primary key, and the data types must be compatible. Case and underscores are ignored, and simple plurals are allowed. Either:
+2. **Names**, only if the two tables have no foreign key between them. One side must be a single-column primary key, and the data types must be comparable without converting between numbers and text. Case and underscores are ignored, and regular English plurals of the table name are allowed (`users`, `addresses`, `categories`). Either:
    - the other column is the table name plus the key name: `user.id` matches `userid`, `user_id` and `UserId`
-   - both columns have the same specific name: `user.user_id` matches `address.user_id`
+   - both columns have the same specific name: `user.user_id` matches `address.user_id`. Generic names such as `id`, `code` or `name` don't count.
 
-It never suggests `a.id = b.id` from names alone.
+It never suggests `a.id = b.id` from names alone, or a column joined to itself in a self-join.
+
+Tables written without a schema are looked up in the user's default schema, then in `dbo`.
 
 ### 5.2 Ranking
 
 1. Foreign keys before name matches
 2. Then the most recently joined table first
-3. Then column order in the table, so the order stays stable
+3. Then the order of the foreign key or matched column in its table
+4. In a self-join, the direction where the earlier table holds the foreign key comes first: `e.manager_id = m.id`
 
 ### 5.3 Inserted text
 
-- The earlier table goes on the left: `a.id = b.userid`.
+- The earlier table goes on the left: `a.id = b.userid`. If the user starts with the new table, as in `on b.`, the sides are flipped: `b.userid = a.id`.
 - Use the alias if there is one, otherwise the table name as the user wrote it.
-- Add `[brackets]` only where a name needs them.
-- Write `AND` in the same case as the user's `ON`.
+- Add `[brackets]` only where a name needs them, including a table name the user wrote without them.
+- Write `AND` in capitals if the user wrote `ON` in capitals, otherwise `and`.
 - Add a space first if the cursor is directly after `ON`.
 
 When the user types a space after `ON` and there is a suggestion, close the IntelliSense dropdown so the ghost text shows. `Ctrl+Space` opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
@@ -212,7 +216,10 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
    - Approval, connecting and reading foreign keys through mssql work. Connecting took 96 ms and the query 106 ms on a small test database.
    - After `on a.` the dropdown lists the columns of `a`. `Tab` takes the column first, and the ghost text then offers the rest.
    - Not tested yet: Copilot, and large databases.
-2. **Core:** SQL context, the module interface and the join completion, with unit tests for the acceptance examples.
+2. **Core (done 2026-12-29):** SQL context, the module interface and the join completion, with unit tests for the acceptance examples.
+   - SQL Server 2019 accepted all 19 queries completed by the core with the schema of the test database.
+   - Finding joins takes about 0.1 ms with 5,000 tables. Reading a 1 MB script takes 7 to 30 ms, and up to about 120 ms for extreme cases.
+   - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. Decide in step 3, because VS Code may add the closing bracket by itself.
 3. **Integration:** schema cache, change checks, status bar, commands and settings.
 4. **Release:** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 

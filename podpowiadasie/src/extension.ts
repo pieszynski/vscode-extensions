@@ -30,7 +30,7 @@ function candidatesAt(document: vscode.TextDocument, position: vscode.Position):
     if (!match) {
         return [];
     }
-    const typed = match[1];
+    const typed = match[1] ?? "";
     const range = new vscode.Range(position.translate(0, -typed.length), position);
     return CANDIDATES.filter((c) => c !== typed && c.toLowerCase().startsWith(typed.toLowerCase())).map(
         (c) => new vscode.InlineCompletionItem(c, range),
@@ -50,7 +50,7 @@ async function readForeignKeys(): Promise<void> {
         const connected = performance.now();
         const result = await api.executeSimpleQuery(accessToken, uri, "select name from sys.foreign_keys order by name");
         log(`connect ${Math.round(connected - start)} ms, query ${Math.round(performance.now() - connected)} ms, rows=${result.rowCount}`);
-        log(result.rows.map((r) => r[0].displayValue).join(", "));
+        log(result.rows.map((r) => r[0]?.displayValue).join(", "));
         await api.disconnect(accessToken, uri);
     } catch (error) {
         log(`ERROR ${error}`);

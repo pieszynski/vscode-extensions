@@ -10,3 +10,5 @@ Needs Node.js only. Creates `podpowiadasie-<version>.vsix`.
 npm ci
 npm run package
 ```
+
+Run the unit tests with `npm test`. They need Node.js 22.18 or later.
