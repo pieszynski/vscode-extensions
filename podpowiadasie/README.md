@@ -16,6 +16,8 @@ Suggestions come from the foreign keys in your database. If two tables have none
 1. Open a `.sql` file and connect it with the mssql extension. The connection must be saved there.
 2. Click the highlighted `podpowiadasie: allow access` in the status bar and approve access to your connections. The same command is in the command palette.
 
+The status bar then shows which database the suggestions come from, for example `podpowiadasie: sales, 42 tables`. If there is a `use` statement above the cursor, that database is used, even before you run it.
+
 If several joins are possible, `Alt+]` and `Alt+[` show the others.
 
 ## Commands and settings

@@ -36,6 +36,8 @@ class Harness {
     readonly statuses: (Status | undefined)[] = [];
     readonly logged: string[] = [];
     readonly errors = new Map<string, Error>();
+    /** Databases that don't exist or that the user can't open. */
+    readonly closed = new Set<string>();
     private readonly holds = new Map<string, Promise<void>[]>();
 
     readonly store = new SchemaStore({
@@ -65,6 +67,10 @@ class Harness {
             await this.step(`load ${name}`);
             return schemaNamed(`${name} v${version}`);
         },
+        canOpenDatabase: async (_run, name) => {
+            await this.step(`can open ${name}`);
+            return !this.closed.has(name);
+        },
         checkInterval: () => this.interval,
         now: () => this.now,
         onStatus: (status) => this.statuses.push(status),
@@ -86,9 +92,15 @@ class Harness {
         return this.steps.filter((each) => each === step).length;
     }
 
-    /** Which schema a file would get suggestions from. */
-    schema(document: string): string | undefined {
-        return this.store.schemaFor(document)?.findTable(["t"])?.columns[0]?.name;
+    /** Which schema a file would get suggestions from, with the database of its USE statement if it has one. */
+    schema(document: string, usedDatabase?: string): string | undefined {
+        return this.store.schemaFor(document, usedDatabase)?.findTable(["t"])?.columns[0]?.name;
+    }
+
+    /** Moves the cursor to a place below a USE statement, or to one without any. */
+    async moveBelowUse(document: string, database: string | undefined): Promise<void> {
+        this.store.setUsedDatabase(document, database);
+        await settle();
     }
 
     /** Switches to a file, or reports a change of its connection. */
@@ -494,6 +506,7 @@ describe("failures", () => {
             },
             loadSchema: async () => schemaNamed("x"),
             readFingerprint: async () => "",
+            canOpenDatabase: async () => true,
             checkInterval: () => MINUTE,
             now: () => now,
             onStatus: () => {},
@@ -667,6 +680,172 @@ describe("revoked access", () => {
         await settle();
         assert.equal(h.store.status, "ready");
         assert.equal(h.schema("1.sql"), "a/sales v1");
+    });
+});
+
+describe("USE above the cursor", () => {
+    const loadHr = ["connect a/sales", "can open hr", "disconnect a/sales", "connect a/hr", "check a/hr", "load a/hr", "disconnect a/hr"];
+
+    test("loads the named database, even if the USE hasn't run", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        assert.deepEqual(h.store.details, { database: "sales", tables: 1 });
+        h.steps.length = 0;
+        await h.moveBelowUse("1.sql", "hr");
+        assert.deepEqual(h.steps, loadHr);
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+        assert.deepEqual(h.store.details, { database: "hr", tables: 1 });
+        assert.deepEqual(h.statuses, ["loading", "ready", "loading", "ready"]);
+    });
+
+    test("asking for a suggestion is enough to load it", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), undefined);
+        await settle();
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+    });
+
+    test("works if the USE was read before the connection", async () => {
+        const h = new Harness();
+        await h.moveBelowUse("1.sql", "hr");
+        assert.deepEqual(h.steps, []);
+        await h.follow("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+    });
+
+    test("goes back to the file's own database above the USE, without loading again", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        h.steps.length = 0;
+        await h.moveBelowUse("1.sql", undefined);
+        assert.equal(h.store.details?.database, "sales");
+        assert.equal(h.schema("1.sql"), "a/sales v1");
+        await h.moveBelowUse("1.sql", "hr");
+        assert.equal(h.store.details?.database, "hr");
+        assert.deepEqual(h.steps, []);
+    });
+
+    test("loads nothing for the file's own database, whatever the case", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        h.steps.length = 0;
+        await h.moveBelowUse("1.sql", "SALES");
+        assert.deepEqual(h.steps, []);
+        assert.equal(h.schema("1.sql", "SALES"), "a/sales v1");
+    });
+
+    test("loads nothing more when the user runs the USE", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "HR");
+        h.steps.length = 0;
+        await h.follow("1.sql", { id: "a", database: "hr" });
+        assert.deepEqual(h.steps, ["read"]);
+        assert.equal(h.schema("1.sql", "HR"), "a/HR v1");
+    });
+
+    test("doesn't affect other files", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        await h.follow("2.sql");
+        assert.equal(h.store.details?.database, "sales");
+        assert.equal(h.schema("2.sql"), "a/sales v1");
+    });
+
+    test("shows nothing from the wrong database while loading", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        const release = h.hold("load a/hr");
+        await h.moveBelowUse("1.sql", "hr");
+        assert.equal(h.store.status, "loading");
+        assert.equal(h.store.details, undefined);
+        assert.equal(h.schema("1.sql", "hr"), undefined);
+        release();
+        await settle();
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+    });
+
+    test("keeps the file's own database if the named one can't be opened", async () => {
+        const h = new Harness();
+        h.closed.add("typo");
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "typo");
+        assert.equal(h.store.status, "ready");
+        assert.deepEqual(h.store.details, { database: "sales", tables: 1 });
+        assert.equal(h.schema("1.sql", "typo"), "a/sales v1");
+        // Connecting would show an error popup.
+        assert.equal(h.count("connect a/typo"), 0);
+        await h.use("1.sql");
+        assert.equal(h.count("can open typo"), 1);
+    });
+
+    test("tries again later if the named one couldn't be opened", async () => {
+        const h = new Harness();
+        h.closed.add("hr");
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        h.closed.clear();
+        h.now += h.interval;
+        await h.use("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+    });
+
+    test("notices that the named database is gone", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        h.closed.add("hr");
+        h.now += h.interval;
+        await h.use("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/sales v1");
+        assert.equal(h.count("connect a/hr"), 1);
+    });
+
+    test("refresh reloads the named database only", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        h.changeSchema({ id: "a", database: "hr" });
+        await h.refresh("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v2");
+        assert.equal(h.count("load a/sales"), 1);
+    });
+
+    test("refresh reloads what is shown and retries a database that couldn't be opened", async () => {
+        const h = new Harness();
+        h.closed.add("hr");
+        await h.follow("1.sql");
+        await h.moveBelowUse("1.sql", "hr");
+        h.changeSchema(A);
+        await h.refresh("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/sales v2");
+        assert.equal(h.count("can open hr"), 2);
+        h.closed.clear();
+        await h.refresh("1.sql");
+        assert.equal(h.schema("1.sql", "hr"), "a/hr v1");
+    });
+
+    test("an error is shown, and the log has no names", async () => {
+        const h = new Harness();
+        h.errors.set("load 1234-abcd/hr", new Error("Invalid object name 'dbo.secret'."));
+        await h.follow("1.sql", { id: "1234-abcd", database: "sales" });
+        await h.moveBelowUse("1.sql", "hr");
+        assert.equal(h.store.status, "error");
+        assert.equal(h.logged.at(-1), "Reading the schema failed: Invalid object name ….");
+        await h.moveBelowUse("1.sql", undefined);
+        assert.equal(h.store.status, "ready");
+    });
+
+    test("asks for access again if it was revoked", async () => {
+        const h = new Harness();
+        await h.follow("1.sql");
+        h.errors.set("connect a/sales", new BlockedError("noAccess"));
+        await h.moveBelowUse("1.sql", "hr");
+        assert.equal(h.store.status, "noAccess");
+        assert.equal(h.schema("1.sql", "hr"), undefined);
     });
 });
 

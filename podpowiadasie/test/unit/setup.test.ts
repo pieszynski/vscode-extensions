@@ -6,5 +6,5 @@ import { suggest } from "../../src/core/suggest.ts";
 
 test("suggests nothing for an empty file and an empty schema", () => {
     const schema = createSchemaIndex({ defaultSchema: "dbo", tables: [], foreignKeys: [] });
-    assert.deepEqual(suggest("", 0, schema, [createJoinCompletion({ nameMatching: true })]), []);
+    assert.deepEqual(suggest("", 0, () => schema, [createJoinCompletion({ nameMatching: true })]), []);
 });

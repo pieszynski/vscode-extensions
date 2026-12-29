@@ -6,7 +6,7 @@ import { createJoinCompletion } from "../../src/core/joinCompletion.ts";
 import { createSchemaIndex } from "../../src/core/schemaIndex.ts";
 import { suggest } from "../../src/core/suggest.ts";
 import type { DatabaseSchema, ForeignKey, Table } from "../../src/core/types.ts";
-import { loadSchema, readSchemaFingerprint } from "../../src/schemaLoader.ts";
+import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "../../src/schemaLoader.ts";
 import { withoutAddressKey } from "../unit/fixtures.ts";
 import { connect, createDatabase, createLogin, dropDatabase, dropLogin, runScript } from "./server.ts";
 import type { Session } from "./server.ts";
@@ -15,9 +15,11 @@ const EXAMPLES = "podpowiadasie_db_examples";
 const DETAILS = "podpowiadasie_db_details";
 const BINARY = "podpowiadasie_db_binary";
 const CHANGES = "podpowiadasie_db_changes";
+const OFFLINE = "podpowiadasie_db_offline";
 const LIMITED_LOGIN = "podpowiadasie_db_limited";
 const SALES_LOGIN = "podpowiadasie_db_sales";
 const LOST_LOGIN = "podpowiadasie_db_lost";
+const OUTSIDER_LOGIN = "podpowiadasie_db_outsider";
 const LOGIN_PASSWORD = `Aa1-${randomUUID()}`;
 
 let admin: Session;
@@ -31,10 +33,10 @@ after(async () => {
     if (!admin) {
         return;
     }
-    for (const database of [EXAMPLES, DETAILS, BINARY, CHANGES]) {
+    for (const database of [EXAMPLES, DETAILS, BINARY, CHANGES, OFFLINE]) {
         await dropDatabase(admin, database);
     }
-    for (const login of [LIMITED_LOGIN, SALES_LOGIN, LOST_LOGIN]) {
+    for (const login of [LIMITED_LOGIN, SALES_LOGIN, LOST_LOGIN, OUTSIDER_LOGIN]) {
         await dropLogin(admin, login);
     }
     await admin.close();
@@ -90,7 +92,7 @@ describe("tables of test/schema.sql", () => {
     test("gives join suggestions", () => {
         const index = createSchemaIndex(schema);
         const modules = [createJoinCompletion({ nameMatching: true })];
-        const complete = (sql: string): string[] => suggest(sql, sql.length, index, modules);
+        const complete = (sql: string): string[] => suggest(sql, sql.length, () => index, modules);
 
         assert.deepEqual(complete("select * from [user] u join orders o on "), ["u.id = o.created_by", "u.id = o.updated_by"]);
         assert.deepEqual(complete("select * from [user] a join address b on "), ["a.id = b.userid"]);
@@ -295,6 +297,22 @@ describe("columns, keys and names", () => {
         assert.deepEqual(findTable(binary, "Item").columns, [{ name: "Id", type: "int" }, { name: "id", type: "nvarchar" }]);
         assert.deepEqual(binary.foreignKeys.map(describeKey), ["dbo.item(Id) -> dbo.Item(Id)"]);
     });
+});
+
+test("knows which databases the user can open", async () => {
+    await createDatabase(admin, OFFLINE);
+    assert.equal(await canOpenDatabase(admin.run, OFFLINE), true);
+    assert.equal(await canOpenDatabase(admin.run, OFFLINE.toUpperCase()), true);
+    assert.equal(await canOpenDatabase(admin.run, "it's missing"), false);
+
+    await createLogin(admin, OUTSIDER_LOGIN, LOGIN_PASSWORD);
+    const outsider = await connect("master", OUTSIDER_LOGIN, LOGIN_PASSWORD);
+    assert.equal(await canOpenDatabase(outsider.run, "master"), true);
+    assert.equal(await canOpenDatabase(outsider.run, OFFLINE), false);
+    await outsider.close();
+
+    await admin.run(`alter database ${OFFLINE} set offline with rollback immediate`);
+    assert.equal(await canOpenDatabase(admin.run, OFFLINE), false);
 });
 
 describe("fingerprint", () => {

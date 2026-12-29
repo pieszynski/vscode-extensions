@@ -14,5 +14,7 @@
   "The installed MSSQL extension is too old. Click to see what to do.": "Zainstalowane rozszerzenie MSSQL jest zbyt stare. Kliknij, aby zobaczyć, co zrobić.",
   "podpowiadasie can only use connections that are saved in the MSSQL extension. Save this connection there, then connect this file again.": "podpowiadasie może korzystać tylko z połączeń zapisanych w rozszerzeniu MSSQL. Zapisz w nim to połączenie, a potem połącz ten plik ponownie.",
   "Open MSSQL extension": "Otwórz rozszerzenie MSSQL",
-  "podpowiadasie needs a newer version of the MSSQL extension. Update it, then restart VS Code.": "podpowiadasie wymaga nowszej wersji rozszerzenia MSSQL. Zaktualizuj je, a potem uruchom ponownie VS Code."
+  "podpowiadasie needs a newer version of the MSSQL extension. Update it, then restart VS Code.": "podpowiadasie wymaga nowszej wersji rozszerzenia MSSQL. Zaktualizuj je, a potem uruchom ponownie VS Code.",
+  "1 table": "tabele: 1",
+  "{0} tables": "tabele: {0}"
 }

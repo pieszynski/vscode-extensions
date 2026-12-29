@@ -4,22 +4,27 @@ import { suggest } from "./core/suggest.ts";
 import type { CompletionModule } from "./core/types.ts";
 import type { SchemaStore } from "./schemaStore.ts";
 
+export interface InlineSuggestions extends vscode.Disposable {
+    /** Call when a schema is ready, to show a suggestion to a user who is already waiting for it. */
+    schemaReady(): void;
+}
+
 /** Shows the suggestions of all completion modules as ghost text in SQL files. */
-export function registerInlineSuggestions(store: SchemaStore): vscode.Disposable {
+export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions {
     /** The document version right after typing `on ` or `on b.`, until the dropdown has been closed for it once. */
     let justTyped: { readonly document: vscode.TextDocument; readonly version: number } | undefined;
 
     /** Uses only the schema in memory, so typing never waits for the database. */
     function suggestAt(document: vscode.TextDocument, position: vscode.Position): string[] {
         const modules = enabledModules();
-        const schema = store.schemaFor(document.uri.toString());
-        if (!schema || modules.length === 0) {
+        if (modules.length === 0) {
             return [];
         }
-        return suggest(document.getText(), document.offsetAt(position), schema, modules);
+        const schemaFor = (database: string | undefined) => store.schemaFor(document.uri.toString(), database);
+        return suggest(document.getText(), document.offsetAt(position), schemaFor, modules);
     }
 
-    return vscode.Disposable.from(
+    const registrations = vscode.Disposable.from(
         vscode.languages.registerInlineCompletionItemProvider(
             { language: "sql" },
             {
@@ -46,12 +51,29 @@ export function registerInlineSuggestions(store: SchemaStore): vscode.Disposable
         ),
         vscode.workspace.onDidChangeTextDocument((event) => {
             const position = positionAfterOn(event);
-            if (position && suggestAt(event.document, position).length > 0) {
+            if (position) {
                 justTyped = { document: event.document, version: event.document.version };
-                void showInsteadOfDropdown(event.document);
+                if (suggestAt(event.document, position).length > 0) {
+                    void showInsteadOfDropdown(event.document);
+                }
             }
         }),
     );
+    return {
+        schemaReady() {
+            // VS Code asks for ghost text only when the user types.
+            const editor = vscode.window.activeTextEditor;
+            if (
+                editor &&
+                justTyped?.document === editor.document &&
+                justTyped.version === editor.document.version &&
+                suggestAt(editor.document, editor.selection.active).length > 0
+            ) {
+                void showInsteadOfDropdown(editor.document);
+            }
+        },
+        dispose: () => registrations.dispose(),
+    };
 }
 
 /** Reads the settings every time, so that changes apply immediately. */

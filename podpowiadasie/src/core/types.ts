@@ -14,8 +14,13 @@ export interface TableRef {
     readonly supported: boolean;
 }
 
+interface AnyContext {
+    /** Database of the last finished USE statement before the cursor, without quotes. */
+    readonly database?: string;
+}
+
 /** The cursor is in the condition of a JOIN ... ON. */
-export interface OnClause {
+export interface OnClause extends AnyContext {
     readonly kind: "on";
     /**
      * Tables on the left of this JOIN that its condition can refer to, in the order written. Excludes tables
@@ -35,7 +40,7 @@ export interface OnClause {
 }
 
 /** Anywhere else, including inside strings and comments. */
-export interface OtherClause {
+export interface OtherClause extends AnyContext {
     readonly kind: "other";
 }
 

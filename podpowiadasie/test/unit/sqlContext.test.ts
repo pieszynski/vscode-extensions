@@ -442,6 +442,41 @@ test("never throws, whatever the offset", () => {
     assert.deepEqual(getSqlContext("", 0), { kind: "other" });
 });
 
+test("reads the database of the last USE above the cursor", () => {
+    const database = (marked: string): string | undefined => at(marked).database;
+    assert.equal(database("use sales\ngo\nselect * from a join b on |"), "sales");
+    assert.equal(on("use sales\ngo\nselect * from a join b on |").database, "sales");
+    assert.equal(database("USE [odd ]] name];\nselect |"), "odd ] name");
+    assert.equal(database('use /* x */ "sales" -- y\n|'), "sales");
+    assert.equal(database("use sales go\nuse hr\ngo\n|"), "hr");
+    assert.equal(database("select 1 use sales select |"), "sales");
+    assert.equal(database("use sales\n/* | */"), "sales");
+    assert.equal(database("|use sales\ngo"), undefined);
+    assert.equal(database("select |\nuse sales"), undefined);
+});
+
+test("a USE still being typed doesn't count", () => {
+    for (const marked of ["use |", "use sal|", "use sales|", "use sal|es\ngo", "use [sal|es]", "use [sales|", "use\ngo\n|"]) {
+        assert.equal(at(marked).database, undefined, marked);
+        assert.equal(at(`use hr\ngo\n${marked}`).database, "hr", marked);
+    }
+});
+
+test("other words that look like USE don't count", () => {
+    for (const marked of [
+        "select * from a option (use hint('x')) |",
+        "select * from a option (recompile, use plan N'x') |",
+        "select a.use b |",
+        "select [use] sales |",
+        "select 'use sales' |",
+        "-- use sales\n|",
+        "select @use sales |",
+        "use 'sales' |",
+    ]) {
+        assert.equal(at(marked).database, undefined, marked);
+    }
+});
+
 test("handles deep nesting", () => {
     const depth = 100_000;
     assertTables(`from ${"(".repeat(depth)}a${")".repeat(depth)} join b on ${"(".repeat(depth)}|`, "a / b");

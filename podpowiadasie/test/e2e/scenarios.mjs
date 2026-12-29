@@ -2,6 +2,8 @@
 import { Connection, Request } from "tedious";
 
 export const SERVER = "127.0.0.1", PASSWORD = "Podpowiada-Test1";
+/** Our status bar item once the schema is loaded, e.g. "podpowiadasie: master, 0 tables". */
+export const READY = /, \d+ tables?$/;
 
 const sql = (db, text) => new Promise((ok, no) => { const c = new Connection({ server: SERVER, authentication: { type: "default", options: { userName: "sa", password: PASSWORD } }, options: { database: db, port: 1433, trustServerCertificate: true, connectTimeout: 8000, requestTimeout: 60000, appName: "podp-e2e" } });
   const rows = []; c.connect((e) => { if (e) return no(e); const r = new Request(text, (e2) => { c.close(); e2 ? no(e2) : ok(rows); }); r.on("row", (x) => rows.push(x.map((v) => v.value))); c.execSqlBatch(r); }); });
@@ -11,7 +13,7 @@ export const scenarios = {
   async basic({ shot, bar, waitBar, state, ghost, focus, clear, type, w, ready, allow, connect, connected, check, sleep, Q }) {
     check("asks for access first", /allow access/.test(await bar()), await bar());
     await connect("podp-podpowiadasie_test"); await connected("podpowiadasie_test"); await sleep(500);
-    await allow(); check("ready after approval", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 15000)), await bar()); await shot("ready");
+    await allow(); await waitBar(READY, 15000); check("shows the database after approval", (await bar()) === "podpowiadasie: podpowiadasie_test, 8 tables", await bar()); await shot("ready");
     await focus(); await clear(); await type(Q); check("suggests a.id = b.userid", (await ghost()) === "a.id = b.userid", await state()); await shot("ghost");
     await w.keyboard.press("Tab"); await sleep(400); check("Tab accepts", (await state()).text === Q + "a.id = b.userid", (await state()).text);
     await clear(); await type("select * from [user] u join orders o on "); const first = await ghost(); await w.keyboard.press("Alt+]"); await sleep(600);
@@ -28,15 +30,15 @@ export const scenarios = {
   await clear(); await type("select * from [user] a join address b on b."); await sleep(900); await type("s"); await sleep(1200); await shot("letter"); check("column list returns on typing a letter", (await state()).dropdown, await state());
   let bad = 0; for (let i = 0; i < 5; i++) { await clear(); await type(Q, 70); await sleep(600); const s = await state(); if (s.dropdown || !s.ghost) bad++; } check("typed 5 times, dropdown never hides it", bad === 0, bad);
   },
-  async files({ state, ghost, focus, clear, type, w, ready, connected, waitBar, bar, open, check, sleep, settings, save, pick, Q }) {
-    await ready(); await open("u.sql"); check("mssql connects the second file, we follow", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 8000)), await bar());
+  async files({ mssqlItem, state, ghost, focus, clear, type, w, ready, connected, waitBar, bar, open, check, sleep, settings, save, pick, Q }) {
+    await ready(); await open("u.sql"); check("mssql connects the second file, we follow", READY.test(await waitBar(READY, 8000)), await bar());
     await focus(); await type(Q); check("suggestion in the second file", (await ghost()) === "a.id = b.userid");
-    await w.locator(".statusbar-item", { hasText: "podpowiadasie_test" }).first().click(); await pick("master"); await connected("master"); await sleep(400);
-    check("ready after switching database", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 12000)), await bar());
+    await mssqlItem("podpowiadasie_test").click(); await pick("master"); await connected("master"); await sleep(400);
+    const master = /: master, \d+ tables?$/; check("shows the new database", master.test(await waitBar(master, 12000)), await bar());
     await focus(); await clear(); await type(Q); await sleep(900); check("nothing in the other database", !(await state()).ghost, await state());
     await open("t.sql"); await sleep(500); await focus(); await clear(); await type(Q); check("first file unaffected", (await ghost()) === "a.id = b.userid");
     for (let i = 0; i < 3; i++) { await open("u.sql"); await open("t.sql"); } await focus(); await clear(); await type(Q); check("right after quick switching", (await ghost()) === "a.id = b.userid", await bar());
-    await open("n.txt"); await sleep(600); check("hidden in a text file", (await bar()) === undefined, await bar()); await open("t.sql"); await waitBar(/podpowiadasie$/, 5000);
+    await open("n.txt"); await sleep(600); check("hidden in a text file", (await bar()) === undefined, await bar()); await open("t.sql"); await waitBar(READY, 5000);
     settings["podpowiadasie.join.nameMatching"] = false; save(); await sleep(1000); await focus(); await clear(); await type(Q); await sleep(700); check("name matching off", !(await state()).ghost);
     await clear(); await type("select * from [user] u join phone p on "); check("foreign key still works", (await ghost()) === "u.id = p.userid");
     settings["podpowiadasie.join.enabled"] = false; save(); await sleep(1000); await clear(); await type("select * from [user] u join phone p on "); await sleep(700); check("join setting off", !(await state()).ghost);
@@ -47,11 +49,11 @@ export const scenarios = {
     await sql("master", drop); await sql("master", `create database ${DB}`);
     try {
       await sql(DB, "create table person (id int primary key)"); settings["mssql.connections"].push(profile(3, DB)); save(); await sleep(800);
-      await connect("podp-" + DB); await connected(DB); await allow(); await waitBar(/podpowiadasie$/, 12000); await focus();
+      await connect("podp-" + DB); await connected(DB); await allow(); await waitBar(READY, 12000); await focus();
       const J = (t) => `select * from person p join ${t} x on `;
       await type(J("pet")); await sleep(600); check("unknown table gives nothing", !(await state()).ghost);
       await sql(DB, "create table pet (id int primary key, person_id int references person(id))");
-      await ourItem().click(); await sleep(300); await waitBar(/podpowiadasie$/, 8000); await sleep(1200); await focus(); await clear(); await type(J("pet")); check("click refreshes the schema", (await ghost()) === "p.id = x.person_id", await state());
+      await ourItem().click(); await sleep(300); await waitBar(READY, 8000); await sleep(1200); await focus(); await clear(); await type(J("pet")); check("click refreshes the schema", (await ghost()) === "p.id = x.person_id", await state());
       settings["podpowiadasie.schemaCheckInterval"] = 0.05; save(); await sql(DB, "create table car (id int primary key, owner_id int references person(id))"); await sleep(3500);
       await clear(); await type("select 1 "); await sleep(1800); await clear(); await type(J("car")); check("light check finds a new table", (await ghost()) === "p.id = x.owner_id", await state());
       await sql(DB, "exec sp_rename 'car.owner_id', 'driver_id', 'COLUMN'"); await sleep(3500); await clear(); await type("select 1 "); await sleep(1800); await clear(); await type(J("car")); check("light check finds a renamed column", (await ghost()) === "p.id = x.driver_id", await state());
@@ -67,7 +69,7 @@ export const scenarios = {
     const palette = async (text) => { await focus(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type(text); await sleep(900); return w.locator(".quick-input-widget .monaco-list-row").allTextContents(); };
     const before = await palette("podpowiadasie"); check("the palette offers access", before.some((x) => /Allow access/.test(x)), before);
     await w.locator(".quick-input-widget .monaco-list-row", { hasText: "Allow access" }).first().click(); const button = w.locator(".monaco-dialog-box .monaco-button", { hasText: /^Allow$/ }).first(); await button.waitFor({ timeout: 6000 }); await button.click();
-    await waitBar(/podpowiadasie$/, 12000); await focus(); await clear(); await type(Q); check("works after allowing", (await ghost()) === "a.id = b.userid");
+    await waitBar(READY, 12000); await focus(); await clear(); await type(Q); check("works after allowing", (await ghost()) === "a.id = b.userid");
     check("no longer highlighted", !(await ourItem().evaluate((e) => e.classList.contains("warning-kind"))));
     const after = await palette("podpowiadasie"); check("the palette no longer offers access", after.some((x) => /Refresh/.test(x)) && !after.some((x) => /Allow access/.test(x)), after); await w.keyboard.press("Escape");
   },
@@ -79,9 +81,9 @@ export const scenarios = {
     await sql("master", drop); await sql("master", `create database ${DB}`);
     try {
       settings["mssql.connections"].push(profile(5, DB)); save(); await sleep(800);
-      await connect("podp-" + DB); await connected(DB); await allow(); check("ready", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 15000)), await bar());
+      await connect("podp-" + DB); await connected(DB); await allow(); check("ready", READY.test(await waitBar(READY, 15000)), await bar());
       await sleep(2500); const before = await count();
-      for (let i = 0; i < 8; i++) { await ourItem().click(); await sleep(900); await waitBar(/podpowiadasie$/, 5000); }
+      for (let i = 0; i < 8; i++) { await ourItem().click(); await sleep(900); await waitBar(READY, 5000); }
       await sleep(3000); const after = await count(); check("8 refreshes leave no extra sessions", total(after) <= total(before) + 1, { before, after });
     } finally { await sql("master", drop); }
   },
@@ -92,5 +94,28 @@ export const scenarios = {
     const b = w.locator(".monaco-dialog-box .monaco-button", { hasText: /Sign Out/ }); if (await b.count()) await b.first().click();
     check("asks for access again after sign out", /allow access/.test(await waitBar(/allow access/, 6000)), await bar());
     await focus(); await clear(); await type(Q); await sleep(800); check("no suggestions after sign out", !(await state()).ghost, await state());
+  },
+  // The file stays connected to master, because nothing here runs the script.
+  async use({ connect, connected, allow, waitBar, bar, state, ghost, focus, clear, type, w, check, sleep, shot, Q }) {
+    const inTest = /: podpowiadasie_test, 8 tables$/, inMaster = /: master, \d+ tables?$/;
+    const DB = "podpowiadasie_e2e_use", drop = `if db_id('${DB}') is not null begin alter database ${DB} set single_user with rollback immediate; drop database ${DB} end`;
+    // Escape closes mssql's list, which would take the Enter.
+    const typeLines = async (text) => { for (const [i, line] of text.split("\n").entries()) { if (i) { await w.keyboard.press("Escape"); await w.keyboard.press("Enter"); } await type(line); } };
+    await sql("master", drop); await sql("master", `create database ${DB}`);
+    try {
+      await sql(DB, "create table person (id int primary key); create table pet (id int primary key, person_id int references person(id))");
+      await connect("podp-master"); await connected("master"); await allow(); check("starts in master", inMaster.test(await waitBar(inMaster, 15000)), await bar());
+      await focus(); await clear(); await type(Q); await sleep(900); check("nothing without USE", !(await state()).ghost, await state());
+      await clear(); await typeLines("use podpowiadasie_test\ngo\n\n" + Q); check("suggests from the database in USE", (await ghost(600)) === "a.id = b.userid", await state());
+      check("shows that database", inTest.test(await bar()), await bar()); await connected("master"); await shot("use");
+      await w.keyboard.press("Tab"); await sleep(400); check("Tab accepts", (await state()).text.endsWith("on a.id = b.userid"), (await state()).text);
+      await w.keyboard.press("ControlOrMeta+Home"); check("master again above the USE", inMaster.test(await waitBar(inMaster, 5000)), await bar());
+      // Pasted, so the schema can't be ready when the user reaches the end.
+      await clear(); await w.keyboard.insertText(`use ${DB}\ngo\nselect * from person p join pet x on`); await w.keyboard.press("Space"); const early = (await state()).ghost;
+      check("appears by itself once the schema is ready", !early && (await ghost(8000)) === "p.id = x.person_id", [early, await state()]);
+      await clear(); await typeLines("use podpowiadasie_missing\ngo\n\n" + Q); await sleep(2500);
+      check("a missing database changes nothing", inMaster.test(await bar()) && !(await state()).ghost, [await bar(), await state()]);
+      check("and shows no popups", (await w.locator(".notification-toast").count()) === 0, await w.locator(".notification-toast").allTextContents()); await shot("missing");
+    } finally { await sql("master", drop); }
   },
 };

@@ -42,6 +42,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q13 | What if the connection isn't saved in mssql? | Show "save this connection to get suggestions" in the status bar. |
 | Q14 | Which licence? | AGPL-3.0-only, same as `uzywasie`. |
 | Q15 | What if the user starts with the new table, e.g. `on b.`? | Suggest the flipped condition, `b.userid = a.id`. |
+| Q16 | What if the script has `use sales`, but the user hasn't run it yet? | Below the `use`, suggest from `sales`, because that is where the script will run. If `sales` can't be opened, keep the file's own database. |
 
 ## 4. Scope
 
@@ -107,7 +108,7 @@ Shown only while a `.sql` file is active. Until access is approved, mssql doesn'
 | Access not approved | Ask for access to mssql connections |
 | Connection not saved | Explain that it must be saved in mssql |
 | Loading schema | None |
-| Ready | Refresh the schema |
+| Ready, with the database and its number of tables, e.g. `sales, 42 tables` | Refresh the schema |
 | Error, or mssql is too old | Show the details |
 
 ### 5.5 Commands and settings
@@ -159,6 +160,8 @@ We write our own tokenizer because the SQL is unfinished while the user types, a
 - Read from the `sys` catalog views. Never read table data or change anything.
 - Light check: compare the count, latest `modify_date` and a checksum of the relevant `sys.objects` rows. Run it only when a `.sql` file is in use and the interval has passed.
 - Keep the old schema in use until the new one is ready.
+- If the user is already waiting after `ON` when a schema becomes ready, show the suggestion without another key press.
+- For a database named by `use`, first ask over the file's own connection whether it can be opened, because mssql shows an error popup when connecting fails.
 - Users see only objects they have permission to see, so suggestions may be incomplete.
 - Give up after 60 seconds, because uncommitted schema changes of other users can block our queries.
 - mssql's own query settings apply to us. A low `mssql.query.rowCount` can cut the schema short.
@@ -184,6 +187,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | `from [user] u join orders o on ` | `u.id = o.created_by`, then `u.id = o.updated_by` when cycling |
 | `from address a join orders o on ` | Nothing |
 | `-- join address b on ` | Nothing, it is a comment |
+| `use sales`, `go`, then any of these, connected to another database | The suggestion from `sales` |
 | Any of these when not connected | Nothing, status bar shows "not connected" |
 
 `user` is a reserved word in T-SQL, so a working query needs `[user]`. The extension should still accept it without brackets while typing.
@@ -224,7 +228,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
    - Finding joins takes about 0.1 ms with 5,000 tables. Reading a 1 MB script takes 7 to 30 ms, and up to about 120 ms for extreme cases.
    - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. VS Code adds the closing bracket by itself, so this happens whenever the user types `[`. Accepted for now, because it matters only for names that need brackets.
 3. **Integration (done 2026-12-29):** schema cache, change checks, status bar, commands and settings.
-   - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, settings, schema changes, errors and leftover connections.
+   - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, `use` in the script, settings, schema changes, errors and leftover connections.
    - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, macOS and Windows, and Copilot.
 4. **Release:** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 

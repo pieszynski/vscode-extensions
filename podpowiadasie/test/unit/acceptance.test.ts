@@ -18,7 +18,8 @@ type Case = readonly [name: string, sql: string, expected: readonly string[]];
 function suggestAt(markedSql: string, { schema = withoutAddressKey, nameMatching = true }: Options = {}): string[] {
     const [before, after, ...rest] = markedSql.split("|");
     assert.ok(before !== undefined && after !== undefined && rest.length === 0, "the SQL needs exactly one cursor");
-    return suggest(before + after, before.length, createSchemaIndex(schema), [createJoinCompletion({ nameMatching })]);
+    const index = createSchemaIndex(schema);
+    return suggest(before + after, before.length, () => index, [createJoinCompletion({ nameMatching })]);
 }
 
 function check(area: string, cases: readonly Case[], options: Options = {}): void {
@@ -657,9 +658,18 @@ test("takes under 50 ms with 5,000 tables and a long file", () => {
 
     const times = Array.from({ length: 11 }, () => {
         const start = performance.now();
-        assert.deepEqual(suggest(sql, before.length, schema, modules), ["a.id = b.parent_id"]);
+        assert.deepEqual(suggest(sql, before.length, () => schema, modules), ["a.id = b.parent_id"]);
         return performance.now() - start;
     }).sort((x, y) => x - y);
     const median = times[5] ?? Infinity;
     assert.ok(median < 50, `median was ${median.toFixed(1)} ms`);
+});
+
+test("asks for the schema of the database named by USE", () => {
+    const asked: (string | undefined)[] = [];
+    const complete = (sql: string): string[] =>
+        suggest(sql, sql.length, (database) => void asked.push(database), [createJoinCompletion({ nameMatching: true })]);
+    assert.deepEqual(complete("select * from [user] a join address b on "), []);
+    assert.deepEqual(complete("use sales\ngo\nselect * from [user] a join address b on "), []);
+    assert.deepEqual(asked, [undefined, "sales"]);
 });

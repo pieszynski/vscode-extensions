@@ -100,6 +100,8 @@ export async function dropDatabase(admin: Session, name: string): Promise<void> 
     await admin.run(`
         if db_id('${name}') is not null
         begin
+            -- Dropping an offline database would leave its files on the server.
+            alter database ${name} set online;
             alter database ${name} set single_user with rollback immediate;
             drop database ${name};
         end`);

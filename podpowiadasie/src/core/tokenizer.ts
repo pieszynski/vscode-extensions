@@ -12,11 +12,14 @@ export interface Scan {
     /** Tokens that start before the offset, since the last `;` or GO line. The last one may end after the offset. */
     readonly tokens: readonly Token[];
     readonly inComment: boolean;
+    /** Name in the last finished USE statement, which stays in effect after `;` and GO. */
+    readonly database?: string;
 }
 
 /** Tokenizes the text before `offset`. */
 export function scanUntil(sql: string, offset: number): Scan {
     let tokens: Token[] = [];
+    let database: string | undefined;
     let atLineStart = true;
     let pos = 0;
     while (pos < offset) {
@@ -29,7 +32,7 @@ export function scanUntil(sql: string, offset: number): Scan {
         const comment = commentEnd(sql, pos);
         if (comment > 0) {
             if (offset < comment) {
-                return { tokens, inComment: true };
+                return { tokens, inComment: true, database };
             }
             atLineStart ||= code === DASH;
             pos = comment;
@@ -39,12 +42,26 @@ export function scanUntil(sql: string, offset: number): Scan {
         if (code === SEMICOLON || (atLineStart && isGoLine(sql, token))) {
             tokens = [];
         } else {
+            // While the cursor still touches the name, it is being typed.
+            if (token.end < offset && (token.kind === "word" || token.kind === "name") && isUse(sql, tokens)) {
+                database = unquote(sql.slice(token.start, token.end));
+            }
             tokens.push(token);
         }
         atLineStart = false;
         pos = token.end;
     }
-    return { tokens, inComment: false };
+    return { tokens, inComment: false, database };
+}
+
+/** True if the last token is the USE of a statement, and not of a hint such as `option (use hint(...))`. */
+function isUse(sql: string, tokens: readonly Token[]): boolean {
+    const use = tokens.at(-1);
+    if (use?.kind !== "word" || use.end - use.start !== 3 || sql.slice(use.start, use.end).toLowerCase() !== "use") {
+        return false;
+    }
+    const before = tokens.at(-2);
+    return before?.kind !== "symbol" || !"(,.".includes(sql.charAt(before.start));
 }
 
 /** Reads the token at `pos`, which must not be whitespace, a comment or the end of the text. */

@@ -1,11 +1,16 @@
 import { isWordAt, readToken, scanUntil, skipBlank, unquote } from "./tokenizer.ts";
-import type { Token } from "./tokenizer.ts";
+import type { Scan, Token } from "./tokenizer.ts";
 import type { SqlContext, TableRef } from "./types.ts";
 
 /** Describes the SQL around the cursor. `offset` is a UTF-16 index into `sql`. Never throws, whatever the input. */
 export function getSqlContext(sql: string, offset: number): SqlContext {
     offset = Math.max(0, Math.min(offset, sql.length));
-    const { tokens, inComment } = scanUntil(sql, offset);
+    const scan = scanUntil(sql, offset);
+    const clause = readClause(sql, scan, offset);
+    return scan.database === undefined ? clause : { ...clause, database: scan.database };
+}
+
+function readClause(sql: string, { tokens, inComment }: Scan, offset: number): SqlContext {
     const last = tokens.at(-1);
     if (inComment || last === undefined || isInsideQuotes(sql, last, offset)) {
         return { kind: "other" };

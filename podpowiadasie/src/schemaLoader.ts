@@ -89,6 +89,12 @@ export async function readSchemaFingerprint(run: RunQuery): Promise<string> {
     return (rows[0] ?? []).join("|");
 }
 
+/** True if the database exists and the user can open it. */
+export async function canOpenDatabase(run: RunQuery, name: string): Promise<boolean> {
+    const rows = await run(`select has_dbaccess(N'${name.replaceAll("'", "''")}')`);
+    return rows[0]?.[0] === "1";
+}
+
 /** Tables by object_id. */
 function readTables(rows: Awaited<ReturnType<RunQuery>>): Map<string, Table> {
     // Collected first, because a wide table has several rows.

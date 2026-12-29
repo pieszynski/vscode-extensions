@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadSchema, readSchemaFingerprint } from "../../src/schemaLoader.ts";
+import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "../../src/schemaLoader.ts";
 import type { RunQuery } from "../../src/schemaLoader.ts";
 
 type Rows = Awaited<ReturnType<RunQuery>>;
@@ -123,4 +123,16 @@ test("reads the fingerprint with one query", async () => {
     assert.equal(queries, 1);
     // An empty database.
     assert.equal(await fingerprint(["0", null, null, null]), "0|||");
+});
+
+test("asks about a database with any name", async () => {
+    const queries: string[] = [];
+    const answer = (value: string | null): RunQuery => async (sql) => {
+        queries.push(sql);
+        return [[value]];
+    };
+    assert.equal(await canOpenDatabase(answer("1"), "it's"), true);
+    assert.equal(await canOpenDatabase(answer("0"), "sales"), false);
+    assert.equal(await canOpenDatabase(answer(null), "sales"), false);
+    assert.deepEqual(queries[0], "select has_dbaccess(N'it''s')");
 });

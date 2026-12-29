@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
+import { getSqlContext } from "./core/sqlContext.ts";
 import { registerInlineSuggestions } from "./inlineProvider.ts";
 import { Mssql } from "./mssql.ts";
-import { loadSchema, readSchemaFingerprint } from "./schemaLoader.ts";
+import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "./schemaLoader.ts";
 import { SchemaStore } from "./schemaStore.ts";
 import { createStatusBar } from "./statusBar.ts";
 
@@ -17,6 +18,7 @@ export function activate(context: vscode.ExtensionContext): void {
         query: (connection, use) => mssql.query(connection, use),
         loadSchema,
         readFingerprint: readSchemaFingerprint,
+        canOpenDatabase,
         checkInterval: () =>
             vscode.workspace.getConfiguration("podpowiadasie").get("schemaCheckInterval", 5) * 60_000,
         now: Date.now,
@@ -24,13 +26,29 @@ export function activate(context: vscode.ExtensionContext): void {
             if (status) {
                 log.info(`Status: ${status}`);
             }
-            statusBar.show(status);
+            statusBar.show(status, store.details);
             // Shows the command for it in the command palette.
             void vscode.commands.executeCommand("setContext", "podpowiadasie.needsAccess", status === "noAccess");
+            if (status === "ready") {
+                suggestions.schemaReady();
+            }
         },
         log,
     });
-    const follow = () => void store.follow(activeSqlFile());
+    const suggestions = registerInlineSuggestions(store);
+    const readUsedDatabase = () => {
+        const editor = vscode.window.activeTextEditor;
+        const file = activeSqlFile();
+        if (editor && file) {
+            const { document, selection } = editor;
+            store.setUsedDatabase(file, getSqlContext(document.getText(), document.offsetAt(selection.active)).database);
+        }
+    };
+    const follow = () => {
+        readUsedDatabase();
+        void store.follow(activeSqlFile());
+    };
+    let cursorTimer: NodeJS.Timeout | undefined;
     const allowAccess = async () => {
         await mssql.requestAccess();
         follow();
@@ -42,10 +60,20 @@ export function activate(context: vscode.ExtensionContext): void {
         store,
         statusBar,
         log,
-        registerInlineSuggestions(store),
+        suggestions,
         mssql.onDidChange(follow),
         // mssql is silent when the new editor has the same connection as the old one.
         vscode.window.onDidChangeActiveTextEditor(follow),
+        vscode.window.onDidChangeTextEditorSelection((event) => {
+            if (event.textEditor === vscode.window.activeTextEditor) {
+                // Not on every key press, but also during steady typing, so that the schema is ready in time.
+                cursorTimer ??= setTimeout(() => {
+                    cursorTimer = undefined;
+                    readUsedDatabase();
+                }, 200);
+            }
+        }),
+        new vscode.Disposable(() => clearTimeout(cursorTimer)),
         // Also happens when the language of an open file changes.
         vscode.workspace.onDidOpenTextDocument((document) => {
             if (document === vscode.window.activeTextEditor?.document) {

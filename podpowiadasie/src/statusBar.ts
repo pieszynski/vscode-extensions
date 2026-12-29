@@ -1,21 +1,21 @@
 import * as vscode from "vscode";
-import type { Status } from "./schemaStore.ts";
+import type { SchemaDetails, Status } from "./schemaStore.ts";
 
 export interface StatusBar extends vscode.Disposable {
     /** Shows the status, or hides the item if there is none. */
-    show(status: Status | undefined): void;
+    show(status: Status | undefined, details: SchemaDetails | undefined): void;
 }
 
 export function createStatusBar(clickCommand: string): StatusBar {
     const item = vscode.window.createStatusBarItem("podpowiadasie.status", vscode.StatusBarAlignment.Right, 100);
     item.name = "podpowiadasie";
     return {
-        show(status) {
+        show(status, details) {
             if (!status) {
                 item.hide();
                 return;
             }
-            const { icon, text, tooltip } = describe(status);
+            const { icon, text, tooltip } = describe(status, details);
             item.text = text ? `$(${icon}) podpowiadasie: ${text}` : `$(${icon}) podpowiadasie`;
             item.tooltip = tooltip;
             item.command = status === "loading" ? undefined : clickCommand;
@@ -28,7 +28,11 @@ export function createStatusBar(clickCommand: string): StatusBar {
     };
 }
 
-function describe(status: Status): { icon: string; text?: string; tooltip: string } {
+function describe(status: Status, details: SchemaDetails | undefined): {
+    icon: string;
+    text?: string | undefined;
+    tooltip: string;
+} {
     switch (status) {
         case "notConnected":
             return {
@@ -57,6 +61,7 @@ function describe(status: Status): { icon: string; text?: string; tooltip: strin
         case "ready":
             return {
                 icon: "check",
+                text: details && describeSchema(details),
                 tooltip: vscode.l10n.t("Suggestions are ready. Click to refresh the database schema."),
             };
         case "error":
@@ -74,4 +79,10 @@ function describe(status: Status): { icon: string; text?: string; tooltip: strin
                 tooltip: vscode.l10n.t("The installed MSSQL extension is too old. Click to see what to do."),
             };
     }
+}
+
+/** Shows a wrong database at a glance, e.g. "master, 0 tables". */
+function describeSchema({ database, tables }: SchemaDetails): string {
+    const count = tables === 1 ? vscode.l10n.t("1 table") : vscode.l10n.t("{0} tables", tables);
+    return database ? `${database}, ${count}` : count;
 }
