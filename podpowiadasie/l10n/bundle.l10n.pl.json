@@ -3,9 +3,9 @@
   "This file isn't connected to a database. Click to connect.": "Ten plik nie jest połączony z bazą danych. Kliknij, aby połączyć.",
   "allow access": "zezwól na dostęp",
   "Suggestions need access to your MSSQL connections. Click to allow it.": "Podpowiedzi wymagają dostępu do połączeń z rozszerzenia MSSQL. Kliknij, aby na niego zezwolić.",
-  "save this connection": "zapisz to połączenie",
+  "save connection": "zapisz połączenie",
   "Save this connection to get suggestions. Click to see why.": "Zapisz to połączenie, aby otrzymywać podpowiedzi. Kliknij, aby dowiedzieć się dlaczego.",
-  "loading schema": "wczytywanie schematu",
+  "loading": "wczytywanie",
   "Reading tables and keys from the database.": "Trwa odczytywanie tabel i kluczy z bazy danych.",
   "Suggestions are ready. Click to refresh the database schema.": "Podpowiedzi są gotowe. Kliknij, aby odświeżyć schemat bazy danych.",
   "error": "błąd",
@@ -16,5 +16,6 @@
   "Open MSSQL extension": "Otwórz rozszerzenie MSSQL",
   "podpowiadasie needs a newer version of the MSSQL extension. Update it, then restart VS Code.": "podpowiadasie wymaga nowszej wersji rozszerzenia MSSQL. Zaktualizuj je, a potem uruchom ponownie VS Code.",
   "1 table": "tabele: 1",
-  "{0} tables": "tabele: {0}"
+  "{0} tables": "tabele: {0}",
+  "Suggestions come from {0} ({1}). Click to refresh the database schema.": "Podpowiedzi pochodzą z bazy {0} ({1}). Kliknij, aby odświeżyć schemat bazy."
 }

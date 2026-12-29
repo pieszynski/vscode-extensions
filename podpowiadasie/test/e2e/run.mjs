@@ -30,7 +30,10 @@ async function main() {
   try {
     const w = await app.firstWindow({ timeout: 30000 });
     const shot = (n) => w.screenshot({ path: path.join(shots, n + ".png") });
-    const bar = () => w.evaluate(() => [...document.querySelectorAll(".statusbar-item")].map((e) => e.textContent.replace(/\u00a0/g, " ").trim()).find((t) => /^podpowiadasie(:|$)/.test(t)));
+    /** Text of our status bar item. */
+    const barText = () => w.evaluate(() => [...document.querySelectorAll(".statusbar-item")].map((e) => e.textContent.replace(/\u00a0/g, " ").trim()).find((t) => /^podpowiadasie(:|$)/.test(t)));
+    /** The text together with the tooltip, which names the database. */
+    const bar = () => w.evaluate(() => { const item = [...document.querySelectorAll(".statusbar-item")].find((e) => /^\s*podpowiadasie(:|\s*$)/.test(e.textContent)); return item && (item.getAttribute("aria-label") ?? item.querySelector("[aria-label]")?.getAttribute("aria-label")); });
     const ourItem = () => w.locator(".statusbar-item", { hasText: /^\s*podpowiadasie(:|\s*$)/ }).first();
     const waitBar = async (re, ms) => { await until(async () => re.test((await bar()) || ""), ms); return bar(); };
     const state = () => w.evaluate(() => ({ ghost: [...document.querySelectorAll('[class*="ghost-text"]')].map((e) => e.textContent.replace(/\u00a0/g, " ")).join(""), dropdown: !!document.querySelector(".suggest-widget.visible"),
@@ -39,6 +42,12 @@ async function main() {
     const focus = async () => { await w.click(".monaco-editor", { timeout: 5000, position: { x: 300, y: 70 } }); };
     const clear = async () => { await w.keyboard.press("Escape"); await w.keyboard.press("ControlOrMeta+a"); await w.keyboard.press("Delete"); await sleep(300); };
     const type = (t, delay = 45) => w.keyboard.type(t, { delay });
+    // Escape closes mssql's list, which would take the Enter.
+    const typeLines = async (text) => { for (const [i, line] of text.split("\n").entries()) { if (i) { await w.keyboard.press("Escape"); await w.keyboard.press("Enter"); } await type(line); } };
+    /** Clicks right of the end of the line that contains the text. */
+    const clickAfter = async (text) => { const line = w.locator(".monaco-editor .view-line", { hasText: text }).first().locator("xpath=./span");
+      // There is no box while VS Code redraws the line.
+      const box = await until(() => line.boundingBox(), 3000); await w.mouse.click(box.x + box.width + 40, box.y + box.height / 2); };
     const open = async (f) => { await w.keyboard.press("ControlOrMeta+p"); await sleep(300); await w.keyboard.type(f); await sleep(700); await w.keyboard.press("Enter"); await sleep(500); };
     const connect = async (name) => { await w.locator(".statusbar-item", { hasText: "Connect to MSSQL" }).first().click({ timeout: 8000 }); await pick(name); };
     const pick = async (name) => { await w.locator(".quick-input-widget .monaco-list-row", { hasText: name }).first().click({ timeout: 8000 }); };
@@ -48,7 +57,7 @@ async function main() {
     const ready = async () => { await connect("podp-podpowiadasie_test"); await connected("podpowiadasie_test"); await allow(); return waitBar(READY, 15000); };
     await w.waitForSelector('.tab[data-resource-name="t.sql"]', { timeout: 30000 });
     await until(async () => (await bar()) !== undefined, 25000); await w.click('.tab[data-resource-name="t.sql"]'); await sleep(1500);
-    try { await scenarios[NAME]({ w, app, shot, bar, ourItem, waitBar, state, ghost, focus, clear, type, open, connect, pick, connected, mssqlItem, allow, ready, check, sleep, until, settings, save, user, ws, Q, profile }); }
+    try { await scenarios[NAME]({ w, app, shot, bar, barText, ourItem, waitBar, state, ghost, focus, clear, type, typeLines, clickAfter, open, connect, pick, connected, mssqlItem, allow, ready, check, sleep, until, settings, save, user, ws, Q, profile }); }
     catch (e) { failed++; console.log("FAIL scenario stopped:", e.message.slice(0, 500)); }
     await shot("end");
     const logs = []; const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/podpowiadasie.*\.log$/.test(p)) logs.push(p); } }; walk(path.join(user, "logs"));

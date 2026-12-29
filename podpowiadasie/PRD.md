@@ -39,10 +39,12 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q10 | Is this only about joins? | No, joins are the start. Each kind of completion is a separate module on a shared base. |
 | Q11 | Do we still suggest if the user has started typing after `ON`, e.g. `on a.`? | Yes, as long as what they typed matches the start of a candidate. |
 | Q12 | When do we ask for access to connections? | Only when the user clicks the status bar item or runs a command, never as a surprise popup. The item is highlighted until access is approved, because it is easy to miss. |
-| Q13 | What if the connection isn't saved in mssql? | Show "save this connection to get suggestions" in the status bar. |
+| Q13 | What if the connection isn't saved in mssql? | Show "save connection" in the status bar, with an explanation in the tooltip. |
 | Q14 | Which licence? | AGPL-3.0-only, same as `uzywasie`. |
 | Q15 | What if the user starts with the new table, e.g. `on b.`? | Suggest the flipped condition, `b.userid = a.id`. |
 | Q16 | What if the script has `use sales`, but the user hasn't run it yet? | Below the `use`, suggest from `sales`, because that is where the script will run. If `sales` can't be opened, keep the file's own database. |
+| Q17 | Do we suggest when the user only places the cursor after `ON`? | Yes, after a mouse click, if there is no condition yet. Not when moving with the arrow keys, because ghost text would flash by. |
+| Q18 | How is it installed without internet access? | From two `.vsix` files: Microsoft's mssql package for the given system, which includes its database service, and ours. Tested on Linux with no network. The steps are in `README.md`. |
 
 ## 4. Scope
 
@@ -100,6 +102,8 @@ When the user types a space after `ON`, or the dot of `on b.`, and there is a su
 
 ### 5.4 Status bar
 
+Keep the text short, such as `podpowiadasie: allow access`. Explanations go into the tooltip.
+
 Shown only while a `.sql` file is active. Until access is approved, mssql doesn't tell us whether the file is connected, so a new user sees "allow access" first. States where nothing works until the user acts have a warning colour: access not approved, connection not saved, and mssql too old.
 
 | State | Click action |
@@ -108,7 +112,7 @@ Shown only while a `.sql` file is active. Until access is approved, mssql doesn'
 | Access not approved | Ask for access to mssql connections |
 | Connection not saved | Explain that it must be saved in mssql |
 | Loading schema | None |
-| Ready, with the database and its number of tables, e.g. `sales, 42 tables` | Refresh the schema |
+| Ready: only a tick and the name, with the database and its number of tables in the tooltip | Refresh the schema |
 | Error, or mssql is too old | Show the details |
 
 ### 5.5 Commands and settings
@@ -160,7 +164,7 @@ We write our own tokenizer because the SQL is unfinished while the user types, a
 - Read from the `sys` catalog views. Never read table data or change anything.
 - Light check: compare the count, latest `modify_date` and a checksum of the relevant `sys.objects` rows. Run it only when a `.sql` file is in use and the interval has passed.
 - Keep the old schema in use until the new one is ready.
-- If the user is already waiting after `ON` when a schema becomes ready, show the suggestion without another key press.
+- If the user has typed or clicked after `ON` and is waiting when a schema becomes ready, show the suggestion without another key press.
 - For a database named by `use`, first ask over the file's own connection whether it can be opened, because mssql shows an error popup when connecting fails.
 - Users see only objects they have permission to see, so suggestions may be incomplete.
 - Give up after 60 seconds, because uncommitted schema changes of other users can block our queries.

@@ -4,6 +4,11 @@ import { suggest } from "./core/suggest.ts";
 import type { CompletionModule } from "./core/types.ts";
 import type { SchemaStore } from "./schemaStore.ts";
 
+interface DocumentVersion {
+    readonly document: vscode.TextDocument;
+    readonly version: number;
+}
+
 export interface InlineSuggestions extends vscode.Disposable {
     /** Call when a schema is ready, to show a suggestion to a user who is already waiting for it. */
     schemaReady(): void;
@@ -12,7 +17,9 @@ export interface InlineSuggestions extends vscode.Disposable {
 /** Shows the suggestions of all completion modules as ghost text in SQL files. */
 export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions {
     /** The document version right after typing `on ` or `on b.`, until the dropdown has been closed for it once. */
-    let justTyped: { readonly document: vscode.TextDocument; readonly version: number } | undefined;
+    let justTyped: DocumentVersion | undefined;
+    /** Where the user typed ON or clicked when there was nothing to show, maybe because the schema wasn't ready. */
+    let waiting: DocumentVersion | undefined;
 
     /** Uses only the schema in memory, so typing never waits for the database. */
     function suggestAt(document: vscode.TextDocument, position: vscode.Position): string[] {
@@ -55,21 +62,41 @@ export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions
                 justTyped = { document: event.document, version: event.document.version };
                 if (suggestAt(event.document, position).length > 0) {
                     void showInsteadOfDropdown(event.document);
+                } else {
+                    waiting = justTyped;
                 }
+            }
+        }),
+        // VS Code asks for ghost text only when the user types, so a click after ON needs help.
+        vscode.window.onDidChangeTextEditorSelection(({ kind, selections, textEditor: { document } }) => {
+            const [selection] = selections;
+            if (
+                kind !== vscode.TextEditorSelectionChangeKind.Mouse ||
+                document.languageId !== "sql" ||
+                selections.length !== 1 ||
+                !selection?.isEmpty
+            ) {
+                return;
+            }
+            if (suggestAt(document, selection.active).length > 0) {
+                void showGhostText(document);
+            } else {
+                waiting = { document, version: document.version };
             }
         }),
     );
     return {
         schemaReady() {
-            // VS Code asks for ghost text only when the user types.
             const editor = vscode.window.activeTextEditor;
             if (
                 editor &&
-                justTyped?.document === editor.document &&
-                justTyped.version === editor.document.version &&
+                waiting?.document === editor.document &&
+                waiting.version === editor.document.version &&
                 suggestAt(editor.document, editor.selection.active).length > 0
             ) {
-                void showInsteadOfDropdown(editor.document);
+                const typed = waiting === justTyped;
+                waiting = undefined;
+                void (typed ? showInsteadOfDropdown(editor.document) : showGhostText(editor.document));
             }
         },
         dispose: () => registrations.dispose(),
@@ -134,9 +161,19 @@ function continuesEntry(
 /** Closes the IntelliSense dropdown, which sometimes stays open after ON and hides the ghost text. */
 async function showInsteadOfDropdown(document: vscode.TextDocument): Promise<void> {
     // Without ghost text, the dropdown is all the user has.
-    if (!vscode.workspace.getConfiguration("editor", document).get("inlineSuggest.enabled", true)) {
-        return;
+    if (ghostTextEnabled(document)) {
+        await vscode.commands.executeCommand("hideSuggestWidget");
+        await showGhostText(document);
     }
-    await vscode.commands.executeCommand("hideSuggestWidget");
-    await vscode.commands.executeCommand("editor.action.inlineSuggest.trigger");
+}
+
+/** Shows it in the active editor without waiting for the user to type. */
+async function showGhostText(document: vscode.TextDocument): Promise<void> {
+    if (ghostTextEnabled(document)) {
+        await vscode.commands.executeCommand("editor.action.inlineSuggest.trigger");
+    }
+}
+
+function ghostTextEnabled(document: vscode.TextDocument): boolean {
+    return vscode.workspace.getConfiguration("editor", document).get("inlineSuggest.enabled", true);
 }

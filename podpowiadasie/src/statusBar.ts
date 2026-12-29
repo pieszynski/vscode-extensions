@@ -30,7 +30,8 @@ export function createStatusBar(clickCommand: string): StatusBar {
 
 function describe(status: Status, details: SchemaDetails | undefined): {
     icon: string;
-    text?: string | undefined;
+    /** Keep it short. Longer explanations go into the tooltip. */
+    text?: string;
     tooltip: string;
 } {
     switch (status) {
@@ -49,20 +50,19 @@ function describe(status: Status, details: SchemaDetails | undefined): {
         case "notSaved":
             return {
                 icon: "save",
-                text: vscode.l10n.t("save this connection"),
+                text: vscode.l10n.t("save connection"),
                 tooltip: vscode.l10n.t("Save this connection to get suggestions. Click to see why."),
             };
         case "loading":
             return {
                 icon: "loading~spin",
-                text: vscode.l10n.t("loading schema"),
+                text: vscode.l10n.t("loading"),
                 tooltip: vscode.l10n.t("Reading tables and keys from the database."),
             };
         case "ready":
             return {
                 icon: "check",
-                text: details && describeSchema(details),
-                tooltip: vscode.l10n.t("Suggestions are ready. Click to refresh the database schema."),
+                tooltip: describeSource(details),
             };
         case "error":
             return {
@@ -81,8 +81,12 @@ function describe(status: Status, details: SchemaDetails | undefined): {
     }
 }
 
-/** Shows a wrong database at a glance, e.g. "master, 0 tables". */
-function describeSchema({ database, tables }: SchemaDetails): string {
+/** Names the database, so that the user can find out why suggestions are missing. */
+function describeSource(details: SchemaDetails | undefined): string {
+    if (!details?.database) {
+        return vscode.l10n.t("Suggestions are ready. Click to refresh the database schema.");
+    }
+    const { database, tables } = details;
     const count = tables === 1 ? vscode.l10n.t("1 table") : vscode.l10n.t("{0} tables", tables);
-    return database ? `${database}, ${count}` : count;
+    return vscode.l10n.t("Suggestions come from {0} ({1}). Click to refresh the database schema.", database, count);
 }
