@@ -1,0 +1,12 @@
+# Local SQL Server for tests. Starting it accepts Microsoft's licence terms.
+# The password is for this throwaway test database only.
+name: podpowiadasie
+services:
+  sql:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    platform: linux/amd64 # no ARM image exists, Apple Silicon needs Rosetta in Docker Desktop
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Podpowiada-Test1"
+    ports:
+      - "127.0.0.1:1433:1433"
