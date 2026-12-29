@@ -1,0 +1,96 @@
+// Each scenario starts VS Code with an empty profile and two saved connections: podpowiadasie_test and master.
+import { Connection, Request } from "tedious";
+
+export const SERVER = "127.0.0.1", PASSWORD = "Podpowiada-Test1";
+
+const sql = (db, text) => new Promise((ok, no) => { const c = new Connection({ server: SERVER, authentication: { type: "default", options: { userName: "sa", password: PASSWORD } }, options: { database: db, port: 1433, trustServerCertificate: true, connectTimeout: 8000, requestTimeout: 60000, appName: "podp-e2e" } });
+  const rows = []; c.connect((e) => { if (e) return no(e); const r = new Request(text, (e2) => { c.close(); e2 ? no(e2) : ok(rows); }); r.on("row", (x) => rows.push(x.map((v) => v.value))); c.execSqlBatch(r); }); });
+
+export const scenarios = {
+  // From first use to accepted suggestion, plus the dropdown
+  async basic({ shot, bar, waitBar, state, ghost, focus, clear, type, w, ready, allow, connect, connected, check, sleep, Q }) {
+    check("asks for access first", /allow access/.test(await bar()), await bar());
+    await connect("podp-podpowiadasie_test"); await connected("podpowiadasie_test"); await sleep(500);
+    await allow(); check("ready after approval", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 15000)), await bar()); await shot("ready");
+    await focus(); await clear(); await type(Q); check("suggests a.id = b.userid", (await ghost()) === "a.id = b.userid", await state()); await shot("ghost");
+    await w.keyboard.press("Tab"); await sleep(400); check("Tab accepts", (await state()).text === Q + "a.id = b.userid", (await state()).text);
+    await clear(); await type("select * from [user] u join orders o on "); const first = await ghost(); await w.keyboard.press("Alt+]"); await sleep(600);
+    check("cycles two foreign keys", first === "u.id = o.created_by" && (await state()).ghost === "u.id = o.updated_by", [first, (await state()).ghost]);
+    await clear(); await type("select * from [user] a join address b on b."); check("flipped for b.", /userid = a\.id$/.test((await ghost()) || ""), await state()); await shot("flipped");
+    await clear(); await type(Q); await ghost(); await w.keyboard.press("Control+Space"); await sleep(1500); check("Ctrl+Space keeps the dropdown open", (await state()).dropdown, await state());
+  },
+  async dropdown({ state, ghost, focus, clear, type, w, ready, check, sleep, shot, Q }) {
+  await ready(); await focus();
+  for (const [sql, want] of [["select * from [user] a join address b on b.", "userid = a.id"], ["select * from [user] a join address b on a.", "id = b.userid"], ["select * from [user] u join orders o on o.", "created_by = u.id"]]) {
+    await clear(); await type(sql); await sleep(1500); const s = await state(); check("ghost after " + sql.slice(-5), s.ghost === want, s); }
+  await clear(); await type("select * from [user] a join address b on b."); await sleep(1200); await w.keyboard.press("Tab"); await sleep(400); check("Tab after b.", (await state()).text.endsWith("on b.userid = a.id"), (await state()).text);
+  await clear(); await type("select * from [user] a join address b on b."); await sleep(1200); await w.keyboard.press("Control+Space"); await sleep(1200); check("Ctrl+Space after b. stays open", (await state()).dropdown);
+  await clear(); await type("select * from [user] a join address b on b."); await sleep(900); await type("s"); await sleep(1200); await shot("letter"); check("column list returns on typing a letter", (await state()).dropdown, await state());
+  let bad = 0; for (let i = 0; i < 5; i++) { await clear(); await type(Q, 70); await sleep(600); const s = await state(); if (s.dropdown || !s.ghost) bad++; } check("typed 5 times, dropdown never hides it", bad === 0, bad);
+  },
+  async files({ state, ghost, focus, clear, type, w, ready, connected, waitBar, bar, open, check, sleep, settings, save, pick, Q }) {
+    await ready(); await open("u.sql"); check("mssql connects the second file, we follow", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 8000)), await bar());
+    await focus(); await type(Q); check("suggestion in the second file", (await ghost()) === "a.id = b.userid");
+    await w.locator(".statusbar-item", { hasText: "podpowiadasie_test" }).first().click(); await pick("master"); await connected("master"); await sleep(400);
+    check("ready after switching database", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 12000)), await bar());
+    await focus(); await clear(); await type(Q); await sleep(900); check("nothing in the other database", !(await state()).ghost, await state());
+    await open("t.sql"); await sleep(500); await focus(); await clear(); await type(Q); check("first file unaffected", (await ghost()) === "a.id = b.userid");
+    for (let i = 0; i < 3; i++) { await open("u.sql"); await open("t.sql"); } await focus(); await clear(); await type(Q); check("right after quick switching", (await ghost()) === "a.id = b.userid", await bar());
+    await open("n.txt"); await sleep(600); check("hidden in a text file", (await bar()) === undefined, await bar()); await open("t.sql"); await waitBar(/podpowiadasie$/, 5000);
+    settings["podpowiadasie.join.nameMatching"] = false; save(); await sleep(1000); await focus(); await clear(); await type(Q); await sleep(700); check("name matching off", !(await state()).ghost);
+    await clear(); await type("select * from [user] u join phone p on "); check("foreign key still works", (await ghost()) === "u.id = p.userid");
+    settings["podpowiadasie.join.enabled"] = false; save(); await sleep(1000); await clear(); await type("select * from [user] u join phone p on "); await sleep(700); check("join setting off", !(await state()).ghost);
+    settings["podpowiadasie.enabled"] = false; save(); await sleep(1000); check("item hidden when off", (await bar()) === undefined, await bar());
+  },
+  async changes({ state, ghost, focus, clear, type, ourItem, waitBar, bar, connect, connected, allow, check, sleep, until, settings, save, profile, shot }) {
+    const DB = "podpowiadasie_e2e", drop = `if db_id('${DB}') is not null begin alter database ${DB} set single_user with rollback immediate; drop database ${DB} end`;
+    await sql("master", drop); await sql("master", `create database ${DB}`);
+    try {
+      await sql(DB, "create table person (id int primary key)"); settings["mssql.connections"].push(profile(3, DB)); save(); await sleep(800);
+      await connect("podp-" + DB); await connected(DB); await allow(); await waitBar(/podpowiadasie$/, 12000); await focus();
+      const J = (t) => `select * from person p join ${t} x on `;
+      await type(J("pet")); await sleep(600); check("unknown table gives nothing", !(await state()).ghost);
+      await sql(DB, "create table pet (id int primary key, person_id int references person(id))");
+      await ourItem().click(); await sleep(300); await waitBar(/podpowiadasie$/, 8000); await sleep(1200); await focus(); await clear(); await type(J("pet")); check("click refreshes the schema", (await ghost()) === "p.id = x.person_id", await state());
+      settings["podpowiadasie.schemaCheckInterval"] = 0.05; save(); await sql(DB, "create table car (id int primary key, owner_id int references person(id))"); await sleep(3500);
+      await clear(); await type("select 1 "); await sleep(1800); await clear(); await type(J("car")); check("light check finds a new table", (await ghost()) === "p.id = x.owner_id", await state());
+      await sql(DB, "exec sp_rename 'car.owner_id', 'driver_id', 'COLUMN'"); await sleep(3500); await clear(); await type("select 1 "); await sleep(1800); await clear(); await type(J("car")); check("light check finds a renamed column", (await ghost()) === "p.id = x.driver_id", await state());
+      settings["podpowiadasie.schemaCheckInterval"] = 0; save(); await sleep(2500);
+      const s = await sql("master", `select program_name, status, count(*) from sys.dm_exec_sessions where database_id = db_id('${DB}') and program_name <> 'podp-e2e' group by program_name, status`); console.log("sessions on the database:", JSON.stringify(s));
+      await sql("master", drop); await ourItem().click(); check("error state when the database is gone", /error/.test(await waitBar(/error/, 15000)), await bar()); await shot("error");
+    } finally { await sql("master", drop); }
+  },
+  async access({ state, ghost, focus, clear, type, w, ourItem, waitBar, bar, connect, connected, allow, check, sleep, settings, save, shot, Q }) {
+    await connect("podp-podpowiadasie_test"); await connected("podpowiadasie_test"); await allow("Cancel"); await sleep(800); check("cancel keeps asking quietly", /allow access/.test(await bar()), await bar());
+    await focus(); await type(Q); await sleep(700); check("nothing without access", !(await state()).ghost);
+    check("the item is highlighted", await ourItem().evaluate((e) => e.classList.contains("warning-kind")));
+    const palette = async (text) => { await focus(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type(text); await sleep(900); return w.locator(".quick-input-widget .monaco-list-row").allTextContents(); };
+    const before = await palette("podpowiadasie"); check("the palette offers access", before.some((x) => /Allow access/.test(x)), before);
+    await w.locator(".quick-input-widget .monaco-list-row", { hasText: "Allow access" }).first().click(); const button = w.locator(".monaco-dialog-box .monaco-button", { hasText: /^Allow$/ }).first(); await button.waitFor({ timeout: 6000 }); await button.click();
+    await waitBar(/podpowiadasie$/, 12000); await focus(); await clear(); await type(Q); check("works after allowing", (await ghost()) === "a.id = b.userid");
+    check("no longer highlighted", !(await ourItem().evaluate((e) => e.classList.contains("warning-kind"))));
+    const after = await palette("podpowiadasie"); check("the palette no longer offers access", after.some((x) => /Refresh/.test(x)) && !after.some((x) => /Allow access/.test(x)), after); await w.keyboard.press("Escape");
+  },
+  // Needs its own database, because it counts the sessions of everyone who uses it.
+  async leak({ connect, connected, allow, ourItem, waitBar, bar, check, sleep, settings, save, profile }) {
+    const DB = "podpowiadasie_e2e_leak", drop = `if db_id('${DB}') is not null begin alter database ${DB} set single_user with rollback immediate; drop database ${DB} end`;
+    const count = async () => (await sql("master", `select program_name, count(*) from sys.dm_exec_sessions where database_id = db_id('${DB}') and program_name <> 'podp-e2e' group by program_name order by 1`));
+    const total = (r) => r.reduce((n, x) => n + x[1], 0);
+    await sql("master", drop); await sql("master", `create database ${DB}`);
+    try {
+      settings["mssql.connections"].push(profile(5, DB)); save(); await sleep(800);
+      await connect("podp-" + DB); await connected(DB); await allow(); check("ready", /podpowiadasie$/.test(await waitBar(/podpowiadasie$/, 15000)), await bar());
+      await sleep(2500); const before = await count();
+      for (let i = 0; i < 8; i++) { await ourItem().click(); await sleep(900); await waitBar(/podpowiadasie$/, 5000); }
+      await sleep(3000); const after = await count(); check("8 refreshes leave no extra sessions", total(after) <= total(before) + 1, { before, after });
+    } finally { await sql("master", drop); }
+  },
+  async revoke({ ready, focus, type, ghost, state, w, waitBar, bar, check, sleep, shot, clear, Q }) {
+    await ready(); await focus(); await type(Q); check("works before", (await ghost()) === "a.id = b.userid");
+    await w.locator('.activitybar [aria-label^="Accounts"]').first().click(); await sleep(600);
+    await w.locator(".monaco-menu .action-label", { hasText: "Shared connections" }).first().hover(); await sleep(900); await w.locator(".monaco-menu .action-label", { hasText: "Sign Out" }).first().click({ timeout: 4000 }); await sleep(900); await shot("signout");
+    const b = w.locator(".monaco-dialog-box .monaco-button", { hasText: /Sign Out/ }); if (await b.count()) await b.first().click();
+    check("asks for access again after sign out", /allow access/.test(await waitBar(/allow access/, 6000)), await bar());
+    await focus(); await clear(); await type(Q); await sleep(800); check("no suggestions after sign out", !(await state()).ghost, await state());
+  },
+};

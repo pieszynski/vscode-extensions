@@ -1,88 +1,106 @@
 import * as vscode from "vscode";
-import { appendFileSync } from "node:fs";
+import { registerInlineSuggestions } from "./inlineProvider.ts";
+import { Mssql } from "./mssql.ts";
+import { loadSchema, readSchemaFingerprint } from "./schemaLoader.ts";
+import { SchemaStore } from "./schemaStore.ts";
+import { createStatusBar } from "./statusBar.ts";
 
-// PROTOTYPE, to be replaced. Fixed candidates, to test how ghost text behaves next to mssql's
-// completions, and a command that reads foreign keys through mssql's shared connections API.
-const CANDIDATES = ["a.id = b.userid", "a.id = b.createdby"];
-const VARIANT = process.env.PODP_VARIANT ?? "A";
-
-interface SharedConnections {
-    readonly authenticationProviderId: string;
-    getActiveEditorConnectionId(token: string): Promise<string | undefined>;
-    getActiveDatabase(token: string): Promise<string | undefined>;
-    connect(token: string, connectionId: string, database?: string): Promise<string>;
-    disconnect(token: string, uri: string): Promise<void>;
-    executeSimpleQuery(token: string, uri: string, query: string): Promise<{ rowCount: number; rows: { displayValue: string }[][] }>;
-}
-
-function log(message: string): void {
-    if (process.env.PODP_LOG) {
-        appendFileSync(process.env.PODP_LOG, `${message}\n`);
-    }
-}
-
-function candidatesAt(document: vscode.TextDocument, position: vscode.Position): vscode.InlineCompletionItem[] {
-    const before = document.lineAt(position).text.slice(0, position.character);
-    if (VARIANT === "C" && /\bon$/i.test(before)) {
-        return CANDIDATES.map((c) => new vscode.InlineCompletionItem(` ${c}`, new vscode.Range(position, position)));
-    }
-    const match = /\bon\s+(.*)$/i.exec(before);
-    if (!match) {
-        return [];
-    }
-    const typed = match[1] ?? "";
-    const range = new vscode.Range(position.translate(0, -typed.length), position);
-    return CANDIDATES.filter((c) => c !== typed && c.toLowerCase().startsWith(typed.toLowerCase())).map(
-        (c) => new vscode.InlineCompletionItem(c, range),
-    );
-}
-
-async function readForeignKeys(): Promise<void> {
-    try {
-        const mssql = vscode.extensions.getExtension("ms-mssql.mssql");
-        const api: SharedConnections = (await mssql!.activate()).getSharedConnectionsApi(1);
-        const { accessToken } = await vscode.authentication.getSession(api.authenticationProviderId, [], { createIfNone: true });
-        const id = await api.getActiveEditorConnectionId(accessToken);
-        const database = await api.getActiveDatabase(accessToken);
-        log(`connection id=${id} database=${database}`);
-        const start = performance.now();
-        const uri = await api.connect(accessToken, id!, database);
-        const connected = performance.now();
-        const result = await api.executeSimpleQuery(accessToken, uri, "select name from sys.foreign_keys order by name");
-        log(`connect ${Math.round(connected - start)} ms, query ${Math.round(performance.now() - connected)} ms, rows=${result.rowCount}`);
-        log(result.rows.map((r) => r[0]?.displayValue).join(", "));
-        await api.disconnect(accessToken, uri);
-    } catch (error) {
-        log(`ERROR ${error}`);
-    } finally {
-        if (process.env.PODP_LOG) {
-            appendFileSync(`${process.env.PODP_LOG}.done`, "");
-        }
-    }
-}
+/** Internal, so it isn't in package.json and doesn't appear in the command palette. */
+const CLICK_COMMAND = "podpowiadasie.statusBarClick";
 
 export function activate(context: vscode.ExtensionContext): void {
+    const log = vscode.window.createOutputChannel("podpowiadasie", { log: true });
+    const statusBar = createStatusBar(CLICK_COMMAND);
+    const mssql = new Mssql(log);
+    const store = new SchemaStore({
+        readConnection: () => mssql.readConnection(),
+        query: (connection, use) => mssql.query(connection, use),
+        loadSchema,
+        readFingerprint: readSchemaFingerprint,
+        checkInterval: () =>
+            vscode.workspace.getConfiguration("podpowiadasie").get("schemaCheckInterval", 5) * 60_000,
+        now: Date.now,
+        onStatus(status) {
+            if (status) {
+                log.info(`Status: ${status}`);
+            }
+            statusBar.show(status);
+            // Shows the command for it in the command palette.
+            void vscode.commands.executeCommand("setContext", "podpowiadasie.needsAccess", status === "noAccess");
+        },
+        log,
+    });
+    const follow = () => void store.follow(activeSqlFile());
+    const allowAccess = async () => {
+        await mssql.requestAccess();
+        follow();
+    };
+    // Without access there is nothing to refresh, so ask for it. The user started this, so a dialog is fine.
+    const refresh = () => (store.status === "noAccess" ? allowAccess() : store.refresh(activeSqlFile()));
+
     context.subscriptions.push(
-        vscode.commands.registerCommand("podpowiadasie.prototype.readForeignKeys", readForeignKeys),
-        vscode.languages.registerInlineCompletionItemProvider(
-            { language: "sql" },
-            { provideInlineCompletionItems: candidatesAt },
+        store,
+        statusBar,
+        log,
+        registerInlineSuggestions(store),
+        mssql.onDidChange(follow),
+        // mssql is silent when the new editor has the same connection as the old one.
+        vscode.window.onDidChangeActiveTextEditor(follow),
+        // Also happens when the language of an open file changes.
+        vscode.workspace.onDidOpenTextDocument((document) => {
+            if (document === vscode.window.activeTextEditor?.document) {
+                follow();
+            }
+        }),
+        vscode.workspace.onDidChangeConfiguration((event) => {
+            if (event.affectsConfiguration("podpowiadasie.enabled")) {
+                follow();
+            }
+        }),
+        vscode.commands.registerCommand("podpowiadasie.allowAccess", allowAccess),
+        vscode.commands.registerCommand("podpowiadasie.refreshSchema", refresh),
+        vscode.commands.registerCommand(CLICK_COMMAND, async () => {
+            switch (store.status) {
+                case "notConnected":
+                    return mssql.connectEditor();
+                case "noAccess":
+                    return allowAccess();
+                case "notSaved":
+                    return explainNotSaved();
+                case "ready":
+                    return refresh();
+                case "error":
+                    return log.show(true);
+                case "mssqlTooOld":
+                    return offerUpdate(mssql);
+            }
+        }),
+    );
+    follow();
+}
+
+/** The active file, or undefined if it isn't SQL or suggestions are turned off. */
+function activeSqlFile(): string | undefined {
+    const document = vscode.window.activeTextEditor?.document;
+    const enabled = vscode.workspace.getConfiguration("podpowiadasie").get("enabled", true);
+    return enabled && document?.languageId === "sql" ? document.uri.toString() : undefined;
+}
+
+function explainNotSaved(): void {
+    void vscode.window.showInformationMessage(
+        vscode.l10n.t(
+            "podpowiadasie can only use connections that are saved in the MSSQL extension. Save this connection there, then connect this file again.",
         ),
     );
-    if (VARIANT === "D") {
-        context.subscriptions.push(
-            vscode.workspace.onDidChangeTextDocument(async (e) => {
-                const editor = vscode.window.activeTextEditor;
-                const change = e.contentChanges[0];
-                if (!editor || e.document !== editor.document || !change || !/\s$/.test(change.text)) {
-                    return;
-                }
-                const position = e.document.positionAt(change.rangeOffset + change.text.length);
-                if (candidatesAt(e.document, position).length > 0) {
-                    await vscode.commands.executeCommand("hideSuggestWidget");
-                    await vscode.commands.executeCommand("editor.action.inlineSuggest.trigger");
-                }
-            }),
-        );
+}
+
+async function offerUpdate(mssql: Mssql): Promise<void> {
+    const open = vscode.l10n.t("Open MSSQL extension");
+    const choice = await vscode.window.showWarningMessage(
+        vscode.l10n.t("podpowiadasie needs a newer version of the MSSQL extension. Update it, then restart VS Code."),
+        open,
+    );
+    if (choice === open) {
+        await mssql.openExtensionPage();
     }
 }

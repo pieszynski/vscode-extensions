@@ -2,7 +2,7 @@
 
 SQL Server code completion for VS Code, shown as ghost text.
 
-- **Status:** requirements agreed, prototype and core done, see [section 10](#10-plan)
+- **Status:** requirements agreed, works in the editor, release not started, see [section 10](#10-plan)
 - **Date:** 2026-12-29
 - **Requires:** Microsoft's [`ms-mssql.mssql`](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension
 
@@ -38,7 +38,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q9 | How is it built locally? | Two steps, `npm ci` and `npm run package`, with nothing installed globally except Node.js. |
 | Q10 | Is this only about joins? | No, joins are the start. Each kind of completion is a separate module on a shared base. |
 | Q11 | Do we still suggest if the user has started typing after `ON`, e.g. `on a.`? | Yes, as long as what they typed matches the start of a candidate. |
-| Q12 | When do we ask for access to connections? | Only when the user clicks the status bar item, never as a surprise popup. |
+| Q12 | When do we ask for access to connections? | Only when the user clicks the status bar item or runs a command, never as a surprise popup. The item is highlighted until access is approved, because it is easy to miss. |
 | Q13 | What if the connection isn't saved in mssql? | Show "save this connection to get suggestions" in the status bar. |
 | Q14 | Which licence? | AGPL-3.0-only, same as `uzywasie`. |
 | Q15 | What if the user starts with the new table, e.g. `on b.`? | Suggest the flipped condition, `b.userid = a.id`. |
@@ -95,11 +95,11 @@ Tables written without a schema are looked up in the user's default schema, then
 - Write `AND` in capitals if the user wrote `ON` in capitals, otherwise `and`.
 - Add a space first if the cursor is directly after `ON`.
 
-When the user types a space after `ON` and there is a suggestion, close the IntelliSense dropdown so the ghost text shows. `Ctrl+Space` opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
+When the user types a space after `ON`, or the dot of `on b.`, and there is a suggestion, close the IntelliSense dropdown if it would hide the ghost text. `Ctrl+Space` or typing a letter opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
 
 ### 5.4 Status bar
 
-Shown only while a `.sql` file is active.
+Shown only while a `.sql` file is active. Until access is approved, mssql doesn't tell us whether the file is connected, so a new user sees "allow access" first. States where nothing works until the user acts have a warning colour: access not approved, connection not saved, and mssql too old.
 
 | State | Click action |
 |---|---|
@@ -114,7 +114,8 @@ Shown only while a `.sql` file is active.
 
 | Type | Name | Default | Purpose |
 |---|---|---|---|
-| Command | `podpowiadasie.refreshSchema` | | Reload the schema now |
+| Command | `podpowiadasie.allowAccess` | | Ask for access to mssql connections. In the command palette only while access is missing. |
+| Command | `podpowiadasie.refreshSchema` | | Reload the schema now, or ask for access if it is missing |
 | Setting | `podpowiadasie.enabled` | `true` | Turn all suggestions on or off |
 | Setting | `podpowiadasie.join.enabled` | `true` | Turn join suggestions on or off |
 | Setting | `podpowiadasie.join.nameMatching` | `true` | Allow name matches when there is no foreign key |
@@ -156,14 +157,16 @@ We write our own tokenizer because the SQL is unfinished while the user types, a
 ### 6.3 Schema loading
 
 - Read from the `sys` catalog views. Never read table data or change anything.
-- Light check: compare the count and latest `modify_date` of the relevant `sys.objects` rows. Run it only when a `.sql` file is in use and the interval has passed.
+- Light check: compare the count, latest `modify_date` and a checksum of the relevant `sys.objects` rows. Run it only when a `.sql` file is in use and the interval has passed.
 - Keep the old schema in use until the new one is ready.
 - Users see only objects they have permission to see, so suggestions may be incomplete.
+- Give up after 60 seconds, because uncommitted schema changes of other users can block our queries.
+- mssql's own query settings apply to us. A low `mssql.query.rowCount` can cut the schema short.
 
 ## 7. Quality requirements
 
 - **Speed:** a suggestion takes under 50 ms once the schema is loaded, and typing never waits for the database.
-- **Size:** loads a database with 5,000 tables without freezing the editor. Load time target to be set after measuring.
+- **Size:** loads a database with 5,000 tables without freezing the editor. Measured: 2.5 seconds, with typing unaffected.
 - **Privacy:** no telemetry of our own, no network calls other than through mssql, nothing about the schema written to disk. mssql records its own telemetry about API use.
 - **Easy to build:** a fresh clone builds with `npm ci` and `npm run package`. `vsce` is a dev dependency, and `vscode:prepublish` does the type check and bundling. F5 starts debugging without manual steps.
 - **Quiet:** errors go to the status bar and an output channel, not popups.
@@ -194,7 +197,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | Microsoft adds the same feature. Its AI version is in private preview and off by default. | Stay fast, predictable and free of AI |
 | The mssql API changes | Keep all mssql calls in one part of the code |
 | Name matching suggests a wrong join | Strict rules, ranked below foreign keys, can be turned off |
-| `modify_date` may miss some changes, such as renamed columns | Test it. Manual refresh is the fallback. |
+| The light check misses a schema change | Tested with 20 kinds of change on SQL Server 2019, including renamed columns. Not tested on other versions or Azure SQL. Manual refresh is the fallback. |
 
 ## 9. Testing
 
@@ -204,7 +207,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | Database | Catalog queries and change checks against real tables and keys | SQL Server |
 | End to end | Real VS Code with mssql: approval, status bar, ghost text, `Tab`, cycling, and the dropdown and Copilot conflicts | VS Code, mssql and SQL Server |
 
-- A test script creates the tables from the acceptance examples in its own database.
+- `test/schema.sql` creates the tables from the acceptance examples in its own database. See `README.md` for how to run each level.
 - The local test server is SQL Server 2019, defined in `test/compose.yaml`. Catalog queries must work on that version.
 - Microsoft's SQL Server container is x64 only. On an ARM machine it needs x64 emulation, such as Rosetta in Docker Desktop.
 - GitHub Actions' `ubuntu-latest` runners are x64, so the database tests can also run there.
@@ -219,8 +222,10 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 2. **Core (done 2026-12-29):** SQL context, the module interface and the join completion, with unit tests for the acceptance examples.
    - SQL Server 2019 accepted all 19 queries completed by the core with the schema of the test database.
    - Finding joins takes about 0.1 ms with 5,000 tables. Reading a 1 MB script takes 7 to 30 ms, and up to about 120 ms for extreme cases.
-   - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. Decide in step 3, because VS Code may add the closing bracket by itself.
-3. **Integration:** schema cache, change checks, status bar, commands and settings.
+   - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. VS Code adds the closing bracket by itself, so this happens whenever the user types `[`. Accepted for now, because it matters only for names that need brackets.
+3. **Integration (done 2026-12-29):** schema cache, change checks, status bar, commands and settings.
+   - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, settings, schema changes, errors and leftover connections.
+   - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, macOS and Windows, and Copilot.
 4. **Release:** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 
 ## 11. Roadmap
