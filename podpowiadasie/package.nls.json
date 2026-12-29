@@ -1,8 +1,10 @@
 {
   "command.allowAccess": "Allow access to MSSQL connections",
   "command.refreshSchema": "Refresh database schema",
+  "command.toggleAutomaticLists": "Turn automatic suggestion lists in SQL files on or off",
   "configuration.enabled": "Show suggestions in SQL files.",
   "configuration.join.enabled": "Suggest join conditions after ON.",
   "configuration.join.nameMatching": "If two tables have no foreign key between them, suggest a condition based on column names.",
-  "configuration.schemaCheckInterval": "Minutes between checks for changes in the database schema. The checks run only while you use a SQL file. 0 turns them off."
+  "configuration.schemaCheckInterval": "Minutes between checks for changes in the database schema. The checks run only while you use a SQL file. 0 turns them off.",
+  "configuration.shorthand.enabled": "Write queries as a list of tables, such as user,address, and turn them into a SELECT with joins."
 }

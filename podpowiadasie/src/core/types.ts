@@ -79,6 +79,7 @@ export interface DatabaseSchema {
 
 /** Fast lookups over a DatabaseSchema. Built once per load, then used on every keystroke. */
 export interface SchemaIndex {
+    readonly tables: readonly Table[];
     /** Finds a table by one or two name parts. Prefers an exact match, then ignores case. */
     findTable(nameParts: readonly string[]): Table | undefined;
     /** Foreign keys between two tables, in either direction. Both arguments may be the same table. */

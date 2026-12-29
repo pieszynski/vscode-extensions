@@ -1,9 +1,9 @@
 # PRD: `podpowiadasie`
 
-SQL Server code completion for VS Code, shown as ghost text.
+SQL Server code completion for VS Code, shown as ghost text and in the suggestion list.
 
-- **Status:** requirements agreed, works in the editor, release not started, see [section 10](#10-plan)
-- **Date:** 2026-12-29
+- **Status:** works in the editor, trying out queries from table names, release on hold, see [section 10](#10-plan)
+- **Date:** 2026-12-30
 - **Requires:** Microsoft's [`ms-mssql.mssql`](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension
 
 ## 1. Problem
@@ -45,6 +45,9 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q16 | What if the script has `use sales`, but the user hasn't run it yet? | Below the `use`, suggest from `sales`, because that is where the script will run. If `sales` can't be opened, keep the file's own database. |
 | Q17 | Do we suggest when the user only places the cursor after `ON`? | Yes, after a mouse click, if there is no condition yet. Not when moving with the arrow keys, because ghost text would flash by. |
 | Q18 | How is it installed without internet access? | From two `.vsix` files: Microsoft's mssql package for the given system, which includes its database service, and ours. Tested on Linux with no network. The steps are in `README.md`. |
+| Q19 | Can we turn off mssql's suggestions? | Not on their own, because VS Code can't tell extensions apart here. Instead, lists don't open while typing in SQL files. `Ctrl+Space` still opens them, and a command brings them back. This is a default in our `package.json`, so the user's own settings win. |
+| Q20 | How can a user write a whole query quickly? | Type table names on a line of its own: `user,address`. No keyword such as `:join`, because the comma is enough and no T-SQL statement starts like that. Table names in the list make it easy to discover. |
+| Q21 | Does it have to work alongside GitHub Copilot? | No, it is for people who don't use Copilot. |
 
 ## 4. Scope
 
@@ -56,6 +59,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 - Foreign keys with several columns
 - Self-joins, e.g. `employee.manager_id` to `employee.id`
 - Unfinished SQL, and files with several statements
+- Whole queries from table names, see [section 5.4](#54-queries-from-table-names)
 
 ### Not in the first version
 
@@ -63,14 +67,15 @@ Suggestions must be fast, come from the connected database and work without AI.
 - CTEs, subqueries used as tables, temp tables, table variables and synonyms
 - Tables in other databases or on linked servers
 - `MERGE ... USING ... ON`
-- AI suggestions, or an entry in the IntelliSense dropdown
+- Left joins and filters in queries from table names
+- AI suggestions
 - Working offline from a saved schema
 
 In unsupported cases the extension shows nothing.
 
 ## 5. Behaviour
 
-Sections 5.1 to 5.3 describe the join completion. Sections 5.4 and 5.5 apply to the whole extension.
+Sections 5.1 to 5.3 describe the join completion, and section 5.4 queries from table names. The other sections apply to the whole extension.
 
 ### 5.1 Finding candidates
 
@@ -100,7 +105,38 @@ Tables written without a schema are looked up in the user's default schema, then
 
 When the user types a space after `ON`, or the dot of `on b.`, and there is a suggestion, close the IntelliSense dropdown if it would hide the ghost text. `Ctrl+Space` or typing a letter opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
 
-### 5.4 Status bar
+The same conditions are the first entries of the suggestion list, so the list and the ghost text agree.
+
+### 5.4 Queries from table names
+
+`user,address` becomes:
+
+```sql
+select *
+from [user] u
+join address a on u.id = a.userid
+```
+
+**Where it applies**
+
+- On one line with nothing after the cursor, at the start of a statement. That is the start of the file, after `;` or `GO`, or after an empty line if the names aren't indented.
+- Not for a finished keyword such as `go` or `begin`, so that `Enter` still gives a new line.
+
+**The list**
+
+- It opens by itself after two letters, or after a comma, but only if a table matches. It closes when none does, and `Esc` keeps it closed for that name.
+- Order: finished queries, related tables with their condition, other tables.
+- Right after a comma, only related tables are shown if there are any.
+- Entries of other extensions can't be removed, so they follow ours.
+
+**The query**
+
+- Conditions follow sections 5.1 and 5.2. If there are several, each gets its own entry, up to 6.
+- A table that isn't related to the ones before it moves back until it is. If it never is, the user fills in the condition.
+- Aliases are the initials of the name, such as `ol` for `order_line`. A number is added to repeated ones and reserved words.
+- `*` is selected, so the user can type the columns straight away.
+
+### 5.5 Status bar
 
 Keep the text short, such as `podpowiadasie: allow access`. Explanations go into the tooltip.
 
@@ -115,15 +151,17 @@ Shown only while a `.sql` file is active. Until access is approved, mssql doesn'
 | Ready: only a tick and the name, with the database and its number of tables in the tooltip | Refresh the schema |
 | Error, or mssql is too old | Show the details |
 
-### 5.5 Commands and settings
+### 5.6 Commands and settings
 
 | Type | Name | Default | Purpose |
 |---|---|---|---|
 | Command | `podpowiadasie.allowAccess` | | Ask for access to mssql connections. In the command palette only while access is missing. |
 | Command | `podpowiadasie.refreshSchema` | | Reload the schema now, or ask for access if it is missing |
+| Command | `podpowiadasie.toggleAutomaticLists` | | Turn lists that open while typing in SQL files on or off, in the user's settings |
 | Setting | `podpowiadasie.enabled` | `true` | Turn all suggestions on or off |
 | Setting | `podpowiadasie.join.enabled` | `true` | Turn join suggestions on or off |
 | Setting | `podpowiadasie.join.nameMatching` | `true` | Allow name matches when there is no foreign key |
+| Setting | `podpowiadasie.shorthand.enabled` | `true` | Turn queries from table names on or off |
 | Setting | `podpowiadasie.schemaCheckInterval` | `5` | Minutes between light checks, `0` turns them off |
 
 Each later completion gets its own group of settings, like `podpowiadasie.join.*`.
@@ -145,13 +183,15 @@ Checked against the `vscode-mssql` source on 2026-12-29:
 
 ### 6.2 Parts
 
-| Part | Job | Shared or join only |
+| Part | Job | Used by |
 |---|---|---|
 | Connection | Access approval, connecting and change events | Shared |
 | Schema cache | Tables, columns, types, primary and foreign keys, kept in memory per connection and database | Shared |
 | SQL context | Small tolerant tokenizer that reports the current statement, the clause the cursor is in, and the tables and aliases in scope | Shared |
 | Inline provider | The only one registered for the `sql` language. Asks each completion module for candidates, then ranks and shows them. | Shared |
+| List provider | Puts our entries at the top of the suggestion list, and opens it for queries from table names | Shared |
 | Join completion | Finds join conditions when the cursor is after `ON` | Join only |
+| Shorthand | Recognises table names on a line of their own and writes the query. Uses the join completion for the conditions. | Queries from table names only |
 
 A completion module takes the SQL context and the schema, and returns ranked candidates. It has no VS Code or database dependency, so it is easy to test. Adding a completion means adding a module and its settings, with small additions to the shared parts if it needs more information.
 
@@ -191,6 +231,8 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | `from [user] u join orders o on ` | `u.id = o.created_by`, then `u.id = o.updated_by` when cycling |
 | `from address a join orders o on ` | Nothing |
 | `-- join address b on ` | Nothing, it is a comment |
+| `user,address` on a line of its own | The query in section 5.4 |
+| `user,orders` on a line of its own | One query for `created_by` and one for `updated_by` |
 | `use sales`, `go`, then any of these, connected to another database | The suggestion from `sales` |
 | Any of these when not connected | Nothing, status bar shows "not connected" |
 
@@ -201,7 +243,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | Risk | Plan |
 |---|---|
 | mssql's IntelliSense dropdown hides the ghost text | Confirmed and intermittent: 3 of 27 tries. Closing the dropdown when we have a suggestion fixed it, 0 of 49 tries. Keep an end-to-end test for it. |
-| GitHub Copilot, or Microsoft's own AI completions for SQL, may show ghost text in the same place | Test together and document how to turn Copilot off for SQL. Don't change the user's settings. |
+| Users wonder where their suggestion lists went | Say so at the top of the README, and offer a command to bring them back |
 | Microsoft adds the same feature. Its AI version is in private preview and off by default. | Stay fast, predictable and free of AI |
 | The mssql API changes | Keep all mssql calls in one part of the code |
 | Name matching suggests a wrong join | Strict rules, ranked below foreign keys, can be turned off |
@@ -213,7 +255,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 |---|---|---|
 | Unit | SQL context, join finder, ranking and the acceptance examples | Node.js only |
 | Database | Catalog queries and change checks against real tables and keys | SQL Server |
-| End to end | Real VS Code with mssql: approval, status bar, ghost text, `Tab`, cycling, and the dropdown and Copilot conflicts | VS Code, mssql and SQL Server |
+| End to end | Real VS Code with mssql: approval, status bar, ghost text, `Tab`, cycling, the suggestion list, and queries from table names | VS Code, mssql and SQL Server |
 
 - `test/schema.sql` creates the tables from the acceptance examples in its own database. See `README.md` for how to run each level.
 - The local test server is SQL Server 2019, defined in `test/compose.yaml`. Catalog queries must work on that version.
@@ -226,15 +268,15 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
    - Ghost text, `Tab` and cycling work, connected and not connected.
    - Approval, connecting and reading foreign keys through mssql work. Connecting took 96 ms and the query 106 ms on a small test database.
    - After `on a.` the dropdown lists the columns of `a`. `Tab` takes the column first, and the ghost text then offers the rest.
-   - Not tested yet: Copilot, and large databases.
 2. **Core (done 2026-12-29):** SQL context, the module interface and the join completion, with unit tests for the acceptance examples.
    - SQL Server 2019 accepted all 19 queries completed by the core with the schema of the test database.
    - Finding joins takes about 0.1 ms with 5,000 tables. Reading a 1 MB script takes 7 to 30 ms, and up to about 120 ms for extreme cases.
    - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. VS Code adds the closing bracket by itself, so this happens whenever the user types `[`. Accepted for now, because it matters only for names that need brackets.
 3. **Integration (done 2026-12-29):** schema cache, change checks, status bar, commands and settings.
    - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, `use` in the script, settings, schema changes, errors and leftover connections.
-   - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, macOS and Windows, and Copilot.
-4. **Release:** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
+   - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, and Windows.
+4. **Queries from table names (built 2026-12-30):** kept after a first try. Next: use it on real databases, then decide on left joins, maybe as `user,address?`.
+5. **Release (on hold):** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 
 ## 11. Roadmap
 

@@ -21,7 +21,8 @@ export const scenarios = {
     await clear(); await type("select * from [user] a join address b on b."); check("flipped for b.", /userid = a\.id$/.test((await ghost()) || ""), await state()); await shot("flipped");
     await clear(); await type(Q); await ghost(); await w.keyboard.press("Control+Space"); await sleep(1500); check("Ctrl+Space keeps the dropdown open", (await state()).dropdown, await state());
   },
-  async dropdown({ state, ghost, focus, clear, type, w, ready, check, sleep, shot, Q }) {
+  async dropdown({ settings, save, state, ghost, focus, clear, type, w, ready, check, sleep, shot, Q }) {
+  Object.assign(settings, { "[sql]": { "editor.quickSuggestions": { other: "on", comments: "off", strings: "off" }, "editor.suggestOnTriggerCharacters": true } }); save();
   await ready(); await focus();
   for (const [sql, want] of [["select * from [user] a join address b on b.", "userid = a.id"], ["select * from [user] a join address b on a.", "id = b.userid"], ["select * from [user] u join orders o on o.", "created_by = u.id"]]) {
     await clear(); await type(sql); await sleep(1500); const s = await state(); check("ghost after " + sql.slice(-5), s.ghost === want, s); }
@@ -102,6 +103,29 @@ export const scenarios = {
     await clickAfter("join address"); await ghost(); await w.keyboard.press("Control+Space"); await sleep(1300); check("Ctrl+Space opens the dropdown", (await state()).dropdown, await state()); await w.keyboard.press("Escape");
     await clickAfter("select"); await clickAfter("join address"); await ghost(); await w.keyboard.press("Tab"); await sleep(500); check("Tab accepts", (await state()).text.includes("join address b on a.id = b.userid\nwhere"), (await state()).text);
     await clear(); await typeLines("select * from [user] a join address b on\na.id = b.userid"); await clickAfter("join address"); await sleep(900); check("nothing if there is a condition already", !(await state()).ghost, await state());
+  },
+  async shorthand({ ready, state, focus, clear, type, typeLines, w, check, sleep, until, shot }) {
+    /** Entries of the open list, with * at the selected one. */
+    const rows = async (n = 6) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
+    const first = async (re, ms = 4000) => { const found = await until(async () => re.test((await rows(1))[0] ?? ""), ms); return !!found; };
+    const text = async () => (await state()).text, open = async () => (await state()).dropdown;
+    await ready(); await focus(); await clear();
+    await type("us"); check("table first", await first(/^\*user,/), await rows()); await shot("1-table");
+    await w.keyboard.press("Tab"); check("Tab takes the table, the query comes next", await first(/^\*select … from/), [await text(), await rows()]);
+    await type(","); check("only related tables after the comma", await first(/^\*address/) && (await rows()).length === 4, await rows()); await shot("2-related");
+    await type("ad"); check("narrows down", await first(/^\*address/), await rows()); await w.keyboard.press("Tab");
+    check("then the whole query", await first(/^\*select … join.*u\.id = a\.userid/), [await text(), await rows()]); await shot("3-query");
+    await w.keyboard.press("Tab"); await sleep(500); check("Tab writes it", (await text()) === "select *\nfrom [user] u\njoin address a on u.id = a.userid", await text());
+    await type("u.name", 60); await sleep(400); check("the star was selected", (await text()).startsWith("select u.name\nfrom"), await text());
+    await clear(); await type("user,address", 40); check("works without stopping", await first(/^\*select … join/), await rows()); await w.keyboard.press("Tab"); await sleep(500); check("Tab after fast typing", (await text()).endsWith("on u.id = a.userid"), await text());
+    await clear(); await type("user,orders", 60); check("one entry for each foreign key", await until(async () => /created_by.*updated_by/.test((await rows(2)).join()), 4000), await rows());
+    await clear(); await type("us"); await first(/user/); await w.keyboard.press("Escape"); await sleep(300); await type("e"); await sleep(900); check("Escape keeps it closed", !(await open()), await rows());
+    for (const t of ["select", "sh", "select * from us", "select a."]) { await clear(); await type(t, 90); await sleep(1100); console.log("list after", JSON.stringify(t), JSON.stringify(await rows(3))); }
+    await clear(); await type("select * from us"); await sleep(1100); check("quiet elsewhere", !(await open()), await rows());
+    await clear(); await typeLines("select 1\ngo\nuser,phone"); check("below other statements", await first(/^\*select … join/), await rows()); await w.keyboard.press("Enter"); await sleep(500); check("Enter works too", (await text()).endsWith("go\nselect *\nfrom [user] u\njoin phone p on u.id = p.userid"), await text());
+    await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
+    const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
+    check("the command turns automatic lists on", await toggle()); check("and off again", !(await toggle()));
   },
   // The file stays connected to master, because nothing here runs the script.
   async use({ connect, connected, allow, waitBar, bar, state, ghost, focus, clear, type, typeLines, clickAfter, w, check, sleep, shot, Q }) {

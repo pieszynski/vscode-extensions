@@ -33,6 +33,11 @@
         "command": "podpowiadasie.refreshSchema",
         "title": "%command.refreshSchema%",
         "category": "podpowiadasie"
+      },
+      {
+        "command": "podpowiadasie.toggleAutomaticLists",
+        "title": "%command.toggleAutomaticLists%",
+        "category": "podpowiadasie"
       }
     ],
     "menus": {
@@ -43,6 +48,10 @@
         },
         {
           "command": "podpowiadasie.refreshSchema",
+          "when": "editorLangId == sql"
+        },
+        {
+          "command": "podpowiadasie.toggleAutomaticLists",
           "when": "editorLangId == sql"
         }
       ]
@@ -65,12 +74,27 @@
           "default": true,
           "description": "%configuration.join.nameMatching%"
         },
+        "podpowiadasie.shorthand.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.shorthand.enabled%"
+        },
         "podpowiadasie.schemaCheckInterval": {
           "type": "number",
           "default": 5,
           "minimum": 0,
           "description": "%configuration.schemaCheckInterval%"
         }
+      }
+    },
+    "configurationDefaults": {
+      "[sql]": {
+        "editor.quickSuggestions": {
+          "other": "off",
+          "comments": "off",
+          "strings": "off"
+        },
+        "editor.suggestOnTriggerCharacters": false
       }
     }
   },

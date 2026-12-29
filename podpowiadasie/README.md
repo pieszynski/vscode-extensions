@@ -2,14 +2,38 @@
 
 SQL Server code completion for VS Code, shown as ghost text. Works on top of Microsoft's [SQL Server (mssql)](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension, version 1.47 or later.
 
-So far it completes join conditions. Type `ON` and a space, or click after an `ON` that has no condition yet, and press `Tab` to accept:
+**It turns off suggestion lists that open while you type in SQL files**, including those of other extensions. `Ctrl+Space` still opens them. To get them back, run `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` from the command palette.
+
+## Join conditions
+
+Type `ON` and a space, or click after an `ON` that has no condition yet, and press `Tab` to accept:
 
 ```sql
 select a.name, b.street from [user] as a join address b on ▮
                                                            a.id = b.userid
 ```
 
-Suggestions come from the foreign keys in your database. If two tables have none, matching column names are used. No AI is involved, and nothing about your database is written to disk.
+If several joins are possible, `Alt+]` and `Alt+[` show the others. The same conditions are at the top of the list that `Ctrl+Space` opens.
+
+## Queries from table names
+
+On a line of its own, type the first two letters of a table and pick it from the list. After a comma, the list shows the tables related to it. When the names are complete, `Tab` turns them into a query:
+
+```sql
+user,address
+```
+
+```sql
+select *
+from [user] u
+join address a on u.id = a.userid
+```
+
+You can also type the names without using the list. It works with one table or several, in any order. If two tables can be joined in several ways, the list has an entry for each.
+
+## Where suggestions come from
+
+From the foreign keys in your database. If two tables have none, matching column names are used. No AI is involved, and nothing about your database is written to disk.
 
 ## First use
 
@@ -18,15 +42,15 @@ Suggestions come from the foreign keys in your database. If two tables have none
 
 The status bar then shows `podpowiadasie` with a tick. Hover over it to see which database the suggestions come from. If there is a `use` statement above the cursor, that database is used, even before you run it.
 
-If several joins are possible, `Alt+]` and `Alt+[` show the others.
-
 ## Commands and settings
 
 * `podpowiadasie: Allow access to MSSQL connections` - needed once, and only listed until you approve
 * `podpowiadasie: Refresh database schema` - reads tables and keys again. Changes are also noticed automatically every few minutes
+* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files
 * `podpowiadasie.enabled` - turns all suggestions on or off
 * `podpowiadasie.join.enabled` - turns join suggestions on or off
 * `podpowiadasie.join.nameMatching` - uses column names when there is no foreign key
+* `podpowiadasie.shorthand.enabled` - turns queries from table names on or off
 * `podpowiadasie.schemaCheckInterval` - minutes between checks for schema changes, `0` turns them off
 
 ## Offline installation

@@ -1,9 +1,11 @@
 import * as vscode from "vscode";
 import { getSqlContext } from "./core/sqlContext.ts";
 import { registerInlineSuggestions } from "./inlineProvider.ts";
+import { registerListSuggestions } from "./listProvider.ts";
 import { Mssql } from "./mssql.ts";
 import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "./schemaLoader.ts";
 import { SchemaStore } from "./schemaStore.ts";
+import { toggleAutomaticLists } from "./settings.ts";
 import { createStatusBar } from "./statusBar.ts";
 
 /** Internal, so it isn't in package.json and doesn't appear in the command palette. */
@@ -61,6 +63,7 @@ export function activate(context: vscode.ExtensionContext): void {
         statusBar,
         log,
         suggestions,
+        registerListSuggestions(store),
         mssql.onDidChange(follow),
         // mssql is silent when the new editor has the same connection as the old one.
         vscode.window.onDidChangeActiveTextEditor(follow),
@@ -87,6 +90,14 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
         vscode.commands.registerCommand("podpowiadasie.allowAccess", allowAccess),
         vscode.commands.registerCommand("podpowiadasie.refreshSchema", refresh),
+        vscode.commands.registerCommand("podpowiadasie.toggleAutomaticLists", async () => {
+            const on = await toggleAutomaticLists();
+            void vscode.window.showInformationMessage(
+                on
+                    ? vscode.l10n.t("Suggestion lists now open while you type in SQL files.")
+                    : vscode.l10n.t("Suggestion lists in SQL files now open only with Ctrl+Space."),
+            );
+        }),
         vscode.commands.registerCommand(CLICK_COMMAND, async () => {
             switch (store.status) {
                 case "notConnected":
