@@ -1,0 +1,246 @@
+# PRD: `podpowiadasie`
+
+SQL Server code completion for VS Code, shown as ghost text.
+
+- **Status:** requirements agreed, works in the editor, release not started, see [section 10](#10-plan)
+- **Date:** 2026-12-29
+- **Requires:** Microsoft's [`ms-mssql.mssql`](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension
+
+## 1. Problem
+
+Writing a join means remembering which columns connect two tables, or stopping to look them up. The database usually knows the answer already, through its foreign keys.
+
+## 2. Goal
+
+When the user reaches `ON` in a join, suggest the condition as grey text that `Tab` accepts:
+
+```sql
+select a.name, b.street from [user] as a join address b on ▮
+                                                           a.id = b.userid
+```
+
+Suggestions must be fast, come from the connected database and work without AI.
+
+**Joins are only the first completion.** The product is a general SQL Server completion extension, so names, settings and code structure must not assume joins. Likely next steps are in [section 11](#11-roadmap).
+
+## 3. Decisions (Q&A)
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | How do we work out the join columns? | Foreign keys first, then name matching if the two tables have no foreign key. No AI. |
+| Q2 | Where does the suggestion appear? | Only after `ON` in the first version. |
+| Q3 | What if the file isn't connected? | No ghost text or popups. A status bar item shows it, and clicking it starts the mssql connect command. |
+| Q4 | Who is it for? | Everyone, through the public Marketplace. |
+| Q5 | What if several joins are possible? | Show the best one. VS Code's next/previous inline suggestion keys cycle through the rest. |
+| Q6 | How do we notice schema changes? | Load on connect, then run a light check and reload only if something changed. Also a manual refresh command. |
+| Q7 | Which language? | TypeScript, bundled with esbuild. Confirmed after checking that it doesn't add build steps. |
+| Q8 | What is it called? | `podpowiadasie` |
+| Q9 | How is it built locally? | Two steps, `npm ci` and `npm run package`, with nothing installed globally except Node.js. |
+| Q10 | Is this only about joins? | No, joins are the start. Each kind of completion is a separate module on a shared base. |
+| Q11 | Do we still suggest if the user has started typing after `ON`, e.g. `on a.`? | Yes, as long as what they typed matches the start of a candidate. |
+| Q12 | When do we ask for access to connections? | Only when the user clicks the status bar item or runs a command, never as a surprise popup. The item is highlighted until access is approved, because it is easy to miss. |
+| Q13 | What if the connection isn't saved in mssql? | Show "save connection" in the status bar, with an explanation in the tooltip. |
+| Q14 | Which licence? | AGPL-3.0-only, same as `uzywasie`. |
+| Q15 | What if the user starts with the new table, e.g. `on b.`? | Suggest the flipped condition, `b.userid = a.id`. |
+| Q16 | What if the script has `use sales`, but the user hasn't run it yet? | Below the `use`, suggest from `sales`, because that is where the script will run. If `sales` can't be opened, keep the file's own database. |
+| Q17 | Do we suggest when the user only places the cursor after `ON`? | Yes, after a mouse click, if there is no condition yet. Not when moving with the arrow keys, because ghost text would flash by. |
+| Q18 | How is it installed without internet access? | From two `.vsix` files: Microsoft's mssql package for the given system, which includes its database service, and ours. Tested on Linux with no network. The steps are in `README.md`. |
+
+## 4. Scope
+
+### In the first version
+
+- `JOIN ... ON` with any join type that takes `ON`, in `SELECT`, `UPDATE` and `DELETE`
+- Tables with or without an alias, with or without a schema, with or without `[brackets]`
+- Queries with several joins, where the new table can join to any earlier table that SQL Server allows in that `ON`. Tables separated by a comma are not allowed there.
+- Foreign keys with several columns
+- Self-joins, e.g. `employee.manager_id` to `employee.id`
+- Unfinished SQL, and files with several statements
+
+### Not in the first version
+
+- Suggesting tables after `JOIN`, or typing `ON` for the user
+- CTEs, subqueries used as tables, temp tables, table variables and synonyms
+- Tables in other databases or on linked servers
+- `MERGE ... USING ... ON`
+- AI suggestions, or an entry in the IntelliSense dropdown
+- Working offline from a saved schema
+
+In unsupported cases the extension shows nothing.
+
+## 5. Behaviour
+
+Sections 5.1 to 5.3 describe the join completion. Sections 5.4 and 5.5 apply to the whole extension.
+
+### 5.1 Finding candidates
+
+1. **Foreign keys**, in either direction. A key with several columns produces the whole condition, joined with `AND`.
+2. **Names**, only if the two tables have no foreign key between them. One side must be a single-column primary key, and the data types must be comparable without converting between numbers and text. Case and underscores are ignored, and regular English plurals of the table name are allowed (`users`, `addresses`, `categories`). Either:
+   - the other column is the table name plus the key name: `user.id` matches `userid`, `user_id` and `UserId`
+   - both columns have the same specific name: `user.user_id` matches `address.user_id`. Generic names such as `id`, `code` or `name` don't count.
+
+It never suggests `a.id = b.id` from names alone, or a column joined to itself in a self-join.
+
+Tables written without a schema are looked up in the user's default schema, then in `dbo`.
+
+### 5.2 Ranking
+
+1. Foreign keys before name matches
+2. Then the most recently joined table first
+3. Then the order of the foreign key or matched column in its table
+4. In a self-join, the direction where the earlier table holds the foreign key comes first: `e.manager_id = m.id`
+
+### 5.3 Inserted text
+
+- The earlier table goes on the left: `a.id = b.userid`. If the user starts with the new table, as in `on b.`, the sides are flipped: `b.userid = a.id`.
+- Use the alias if there is one, otherwise the table name as the user wrote it.
+- Add `[brackets]` only where a name needs them, including a table name the user wrote without them.
+- Write `AND` in capitals if the user wrote `ON` in capitals, otherwise `and`.
+- Add a space first if the cursor is directly after `ON`.
+
+When the user types a space after `ON`, or the dot of `on b.`, and there is a suggestion, close the IntelliSense dropdown if it would hide the ghost text. `Ctrl+Space` or typing a letter opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
+
+### 5.4 Status bar
+
+Keep the text short, such as `podpowiadasie: allow access`. Explanations go into the tooltip.
+
+Shown only while a `.sql` file is active. Until access is approved, mssql doesn't tell us whether the file is connected, so a new user sees "allow access" first. States where nothing works until the user acts have a warning colour: access not approved, connection not saved, and mssql too old.
+
+| State | Click action |
+|---|---|
+| Not connected | Start the mssql connect command |
+| Access not approved | Ask for access to mssql connections |
+| Connection not saved | Explain that it must be saved in mssql |
+| Loading schema | None |
+| Ready: only a tick and the name, with the database and its number of tables in the tooltip | Refresh the schema |
+| Error, or mssql is too old | Show the details |
+
+### 5.5 Commands and settings
+
+| Type | Name | Default | Purpose |
+|---|---|---|---|
+| Command | `podpowiadasie.allowAccess` | | Ask for access to mssql connections. In the command palette only while access is missing. |
+| Command | `podpowiadasie.refreshSchema` | | Reload the schema now, or ask for access if it is missing |
+| Setting | `podpowiadasie.enabled` | `true` | Turn all suggestions on or off |
+| Setting | `podpowiadasie.join.enabled` | `true` | Turn join suggestions on or off |
+| Setting | `podpowiadasie.join.nameMatching` | `true` | Allow name matches when there is no foreign key |
+| Setting | `podpowiadasie.schemaCheckInterval` | `5` | Minutes between light checks, `0` turns them off |
+
+Each later completion gets its own group of settings, like `podpowiadasie.join.*`.
+
+Texts are in English and Polish, like `uzywasie`.
+
+## 6. Technical approach
+
+### 6.1 Connection through mssql
+
+Checked against the `vscode-mssql` source on 2026-12-29:
+
+- Use `getSharedConnectionsApi(1)`. It is present in 1.47.0, 1.48.0 and 1.48.1. The older `connectionSharing` API is deprecated and shows users a warning.
+- VS Code asks the user to approve access. Tokens last one hour, so request a session for each use.
+- `connect()` opens a **separate** connection for our queries, so we don't interfere with the user's own session.
+- `connect()` finds connections by ID among the **saved** ones, so an unsaved connection may not work.
+- `onDidChangeActiveEditorConnection` fires on connect, disconnect, editor change and database change, including `USE`.
+- `extensionDependencies` installs mssql automatically but can't require a minimum version. Check for the API at startup and ask the user to update if it is missing.
+
+### 6.2 Parts
+
+| Part | Job | Shared or join only |
+|---|---|---|
+| Connection | Access approval, connecting and change events | Shared |
+| Schema cache | Tables, columns, types, primary and foreign keys, kept in memory per connection and database | Shared |
+| SQL context | Small tolerant tokenizer that reports the current statement, the clause the cursor is in, and the tables and aliases in scope | Shared |
+| Inline provider | The only one registered for the `sql` language. Asks each completion module for candidates, then ranks and shows them. | Shared |
+| Join completion | Finds join conditions when the cursor is after `ON` | Join only |
+
+A completion module takes the SQL context and the schema, and returns ranked candidates. It has no VS Code or database dependency, so it is easy to test. Adding a completion means adding a module and its settings, with small additions to the shared parts if it needs more information.
+
+Keep this to a plain interface and a list of modules. No plugin system, and nothing built for a completion we haven't specified yet.
+
+We write our own tokenizer because the SQL is unfinished while the user types, and full parsers generally expect complete statements.
+
+### 6.3 Schema loading
+
+- Read from the `sys` catalog views. Never read table data or change anything.
+- Light check: compare the count, latest `modify_date` and a checksum of the relevant `sys.objects` rows. Run it only when a `.sql` file is in use and the interval has passed.
+- Keep the old schema in use until the new one is ready.
+- If the user has typed or clicked after `ON` and is waiting when a schema becomes ready, show the suggestion without another key press.
+- For a database named by `use`, first ask over the file's own connection whether it can be opened, because mssql shows an error popup when connecting fails.
+- Users see only objects they have permission to see, so suggestions may be incomplete.
+- Give up after 60 seconds, because uncommitted schema changes of other users can block our queries.
+- mssql's own query settings apply to us. A low `mssql.query.rowCount` can cut the schema short.
+
+## 7. Quality requirements
+
+- **Speed:** a suggestion takes under 50 ms once the schema is loaded, and typing never waits for the database.
+- **Size:** loads a database with 5,000 tables without freezing the editor. Measured: 2.5 seconds, with typing unaffected.
+- **Privacy:** no telemetry of our own, no network calls other than through mssql, nothing about the schema written to disk. mssql records its own telemetry about API use.
+- **Easy to build:** a fresh clone builds with `npm ci` and `npm run package`. `vsce` is a dev dependency, and `vscode:prepublish` does the type check and bundling. F5 starts debugging without manual steps.
+- **Quiet:** errors go to the status bar and an output channel, not popups.
+
+### Acceptance examples
+
+Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, updated_by)`. Both `orders` columns are foreign keys to `user.id`. `address` has no foreign key unless stated.
+
+| Input, cursor at the end | Expected |
+|---|---|
+| `from [user] as a join address b on `, foreign key exists | `a.id = b.userid` |
+| Same, without the foreign key | `a.id = b.userid` from names |
+| Same, with name matching off | Nothing |
+| `from [user] join address on ` | `[user].id = address.userid` |
+| `from [user] u join orders o on ` | `u.id = o.created_by`, then `u.id = o.updated_by` when cycling |
+| `from address a join orders o on ` | Nothing |
+| `-- join address b on ` | Nothing, it is a comment |
+| `use sales`, `go`, then any of these, connected to another database | The suggestion from `sales` |
+| Any of these when not connected | Nothing, status bar shows "not connected" |
+
+`user` is a reserved word in T-SQL, so a working query needs `[user]`. The extension should still accept it without brackets while typing.
+
+## 8. Risks
+
+| Risk | Plan |
+|---|---|
+| mssql's IntelliSense dropdown hides the ghost text | Confirmed and intermittent: 3 of 27 tries. Closing the dropdown when we have a suggestion fixed it, 0 of 49 tries. Keep an end-to-end test for it. |
+| GitHub Copilot, or Microsoft's own AI completions for SQL, may show ghost text in the same place | Test together and document how to turn Copilot off for SQL. Don't change the user's settings. |
+| Microsoft adds the same feature. Its AI version is in private preview and off by default. | Stay fast, predictable and free of AI |
+| The mssql API changes | Keep all mssql calls in one part of the code |
+| Name matching suggests a wrong join | Strict rules, ranked below foreign keys, can be turned off |
+| The light check misses a schema change | Tested with 20 kinds of change on SQL Server 2019, including renamed columns. Not tested on other versions or Azure SQL. Manual refresh is the fallback. |
+
+## 9. Testing
+
+| Level | What it covers | Needs |
+|---|---|---|
+| Unit | SQL context, join finder, ranking and the acceptance examples | Node.js only |
+| Database | Catalog queries and change checks against real tables and keys | SQL Server |
+| End to end | Real VS Code with mssql: approval, status bar, ghost text, `Tab`, cycling, and the dropdown and Copilot conflicts | VS Code, mssql and SQL Server |
+
+- `test/schema.sql` creates the tables from the acceptance examples in its own database. See `README.md` for how to run each level.
+- The local test server is SQL Server 2019, defined in `test/compose.yaml`. Catalog queries must work on that version.
+- Microsoft's SQL Server container is x64 only. On an ARM machine it needs x64 emulation, such as Rosetta in Docker Desktop.
+- GitHub Actions' `ubuntu-latest` runners are x64, so the database tests can also run there.
+
+## 10. Plan
+
+1. **Prototype (done 2026-12-29):** tested in VS Code 1.151.1 with mssql 1.48.1 and SQL Server 2019.
+   - Ghost text, `Tab` and cycling work, connected and not connected.
+   - Approval, connecting and reading foreign keys through mssql work. Connecting took 96 ms and the query 106 ms on a small test database.
+   - After `on a.` the dropdown lists the columns of `a`. `Tab` takes the column first, and the ghost text then offers the rest.
+   - Not tested yet: Copilot, and large databases.
+2. **Core (done 2026-12-29):** SQL context, the module interface and the join completion, with unit tests for the acceptance examples.
+   - SQL Server 2019 accepted all 19 queries completed by the core with the schema of the test database.
+   - Finding joins takes about 0.1 ms with 5,000 tables. Reading a 1 MB script takes 7 to 30 ms, and up to about 120 ms for extreme cases.
+   - Known limit: no suggestion while the cursor is inside a closed pair of brackets, e.g. `on a.[na▮]`. VS Code adds the closing bracket by itself, so this happens whenever the user types `[`. Accepted for now, because it matters only for names that need brackets.
+3. **Integration (done 2026-12-29):** schema cache, change checks, status bar, commands and settings.
+   - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, `use` in the script, settings, schema changes, errors and leftover connections.
+   - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, macOS and Windows, and Copilot.
+4. **Release:** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
+
+## 11. Roadmap
+
+Not committed or in order. Each one gets its own Q&A before work starts.
+
+- After `JOIN`, suggest a related table with alias and condition
+- After the table name, suggest `ON` and the condition
+- Column lists for `INSERT` and `GROUP BY`
+- Joins with CTEs, temp tables and synonyms

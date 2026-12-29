@@ -1,0 +1,8 @@
+{
+  "command.allowAccess": "Zezwól na dostęp do połączeń z rozszerzenia MSSQL",
+  "command.refreshSchema": "Odśwież schemat bazy danych",
+  "configuration.enabled": "Pokazuj podpowiedzi w plikach SQL.",
+  "configuration.join.enabled": "Podpowiadaj warunki złączeń po ON.",
+  "configuration.join.nameMatching": "Jeśli dwóch tabel nie łączy klucz obcy, podpowiadaj warunek na podstawie nazw kolumn.",
+  "configuration.schemaCheckInterval": "Co ile minut sprawdzać, czy schemat bazy danych się zmienił. Sprawdzanie działa tylko podczas pracy z plikiem SQL. 0 je wyłącza."
+}
