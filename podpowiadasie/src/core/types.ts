@@ -50,7 +50,10 @@ export interface Column {
     readonly name: string;
     /** Base system type name in lower case, without length, e.g. "int" or "nvarchar". */
     readonly type: string;
-    /** Set if the server fills it in and it can't be written: identity, computed and rowversion columns. */
+    /**
+     * Set if it can't or shouldn't be written: identity, computed and rowversion columns, period columns, columns that
+     * a graph table fills in, and column sets.
+     */
     readonly isGenerated?: true;
 }
 

@@ -40,9 +40,11 @@ select t.object_id, schema_name(t.schema_id), t.name,
     (select c.name as n,
             type_name(case when c.system_type_id = 240 then c.user_type_id else c.system_type_id end) as t,
             nullif(k.key_ordinal, 0) as k,
-            -- 189 is rowversion. The last ones are the period columns of temporal tables.
+            -- 189 is rowversion. Then the period columns of temporal tables, columns that a graph table fills in, and
+            -- column sets, which can't be written together with their columns.
             case when c.is_identity = 1 or c.is_computed = 1 or c.system_type_id = 189
-                or c.generated_always_type <> 0 then 1 end as g
+                or c.generated_always_type <> 0 or c.is_hidden = 1 or c.is_column_set = 1
+                or c.name like '$node[_]id[_]%' or c.name like '$edge[_]id[_]%' then 1 end as g
         from sys.columns c
         left join sys.index_columns k
             on k.object_id = c.object_id and k.index_id = pk.index_id and k.column_id = c.column_id
