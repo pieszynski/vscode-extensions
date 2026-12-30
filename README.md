@@ -5,6 +5,6 @@
 - [src](uzywasie/)
 
 ## podpowiadasie
-SQL Server code completion: join conditions, whole statements from table names, and column names in `INSERT`.
+Podpowiedzi dla SQL Server: warunki złączeń, całe zapytania z nazw tabel i nazwy kolumn w `INSERT`.
 - [VisualStudio Code Marketplace](https://marketplace.visualstudio.com/items?itemName=PrzemyslawPieszynski.podpowiadasie)
 - [src](podpowiadasie/)
