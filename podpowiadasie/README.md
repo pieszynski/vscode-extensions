@@ -128,4 +128,4 @@ npm run package
 | `npm run test:db` | SQL Server, started with `docker compose up -d` in the `test` folder |
 | `npm run test:e2e` | SQL Server with `test/schema.sql` loaded, VS Code, and an extensions folder with mssql installed |
 
-The end-to-end tests read two environment variables: `PODPOWIADASIE_VSCODE` is the path of the VS Code executable, and `PODPOWIADASIE_EXTENSIONS` is the extensions folder. They have only been run on Linux. The requirements are in [PRD.md](PRD.md).
+The end-to-end tests read two environment variables: `PODPOWIADASIE_VSCODE` is the path of the VS Code executable, and `PODPOWIADASIE_EXTENSIONS` is the extensions folder. They have only been run on Linux. The requirements are in [PRD.md](https://github.com/pieszynski/vscode-extensions/blob/main/podpowiadasie/PRD.md).

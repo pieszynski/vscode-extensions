@@ -403,7 +403,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
    - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, `use` in the script, settings, schema changes, errors and leftover connections.
    - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, and Windows.
 4. **Queries from table names (built 2026-12-30):** kept after a first try. Next: use it on real databases, then decide on left joins, maybe as `user,address?`. Operations after a colon are specified in section 5.4, and built.
-5. **Release (on hold):** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
+5. **Release (workflow added 2026-12-30):** `publish-podpowiadasie.yml` works like the one for `uzywasie`. It publishes version `1.0.<run number>` on every push to `main` that touches the extension's folder, so merging it is the first release. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 
 ## 11. Roadmap
 
