@@ -122,6 +122,23 @@ test("shows nothing where there is no value or no column for it", () => {
     ]);
 });
 
+test("ends with its own statement", () => {
+    check([
+        [`${INTO}select 1, 2, 3\nreturn 0|`, undefined],
+        [`${INTO}select 1, 2, 3\n|go`, undefined],
+        [`${INTO}select 1, 2, 3\nend|`, undefined],
+        [`${INTO}exec p\nselect 1, |`, undefined],
+        [`grant insert on t to app\ncreate index ix on t (a, b)\nselect 1, |`, undefined],
+        [`${INTO}select case when 1 = 1 then 2 else 3 end, |`, "name"],
+        [`${INTO}select string_agg(a, ',') within group (order by a), |`, "name"],
+        [`${INTO}select 1 as x, |`, "name"],
+    ]);
+});
+
+test("doesn't guess the number of columns in *", () => {
+    check([[`${INTO}select u.*, |\nfrom [user] u`, undefined], [`${INTO}select 2 * 3, |`, "name"]]);
+});
+
 test("never throws and is fast in a long script", () => {
     const sql = `${INTO}values (1, 'a', null), (2, |)`;
     for (let i = 0; i <= sql.length; i++) {
