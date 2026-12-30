@@ -107,6 +107,14 @@ test("no table names for a finished keyword", () => {
     assert.deepEqual(queries("[grant]", schema), ["select *\nfrom [grant] g"]);
 });
 
+test("the list keeps all tables in our order", () => {
+    for (const sql of ["[dbo].us", "[my sales].", "user,[my sales].inv", "user,OR"]) {
+        const found = entries(sql).filter(({ snippet }) => !snippet);
+        assert.ok(found.length > 0, sql);
+        assert.ok(found.every(({ start, filterText }) => filterText === sql.slice(start)), sql);
+    }
+});
+
 describe("queries", () => {
     test("one table", () => {
         assert.deepEqual(queries("user"), ["select *\nfrom [user] u"]);

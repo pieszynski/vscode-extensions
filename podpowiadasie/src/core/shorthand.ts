@@ -217,7 +217,7 @@ function toRef({ alias, table }: Source): TableRef {
 }
 
 function tableEntries(
-    { typed, typedStart }: Shorthand,
+    { start: shorthandStart, typed, typedStart, text: written }: Shorthand,
     earlier: readonly Table[],
     schema: SchemaIndex,
     join: JoinCompletion,
@@ -246,7 +246,8 @@ function tableEntries(
             label: text,
             detail: condition?.text ?? "",
             start: typedStart,
-            filterText: schemaName === undefined ? table.name : `${table.schema}.${table.name}`,
+            // What the user wrote, as for queries. We have already filtered and sorted.
+            filterText: written.slice(typedStart - shorthandStart),
             text,
         };
         (condition === undefined ? others : related).push(entry);
