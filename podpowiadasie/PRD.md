@@ -133,7 +133,7 @@ join address a on u.id = a.userid
 
 - It opens by itself after two letters, or after a comma, but only if a table matches. It closes when none does. `Esc` keeps it closed until the next name, or until this one is deleted. With automatic lists on, VS Code opens and closes it by itself.
 - Order: finished queries, related tables with their condition, other tables.
-- Right after a comma, only related tables are shown if there are any.
+- Right after a comma, only related tables are shown if there are any. Relations found only by column names are checked for the first 2,000 matching tables, foreign keys for all.
 - Entries of other extensions can't be removed, so they follow ours.
 
 **The query**

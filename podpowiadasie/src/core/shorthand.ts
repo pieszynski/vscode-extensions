@@ -53,7 +53,7 @@ const KEYWORDS = new Set([
 
 const MAX_TABLES = 50;
 const MAX_QUERIES = 6;
-/** Checking whether two tables are related takes a few microseconds, so there is a limit for huge databases. */
+/** Comparing the column names of two tables takes a few microseconds, so there is a limit for huge databases. */
 const MAX_RELATION_CHECKS = 2000;
 
 /** Recognises the shorthand. Returns undefined anywhere else, so normal SQL is left alone. */
@@ -240,8 +240,12 @@ function tableEntries(
         }
         const sources = addAliases([...earlier, table], (each) => each.name);
         const source = sources.pop();
+        // A foreign key is only a lookup, so the limit is for comparing names.
+        const hasKey = earlier.some((each) => schema.foreignKeysBetween(each, table).length > 0);
         const [condition] =
-            source && sources.length > 0 && i < MAX_RELATION_CHECKS ? findConditions(sources, source, schema, join) : [];
+            source && sources.length > 0 && (hasKey || i < MAX_RELATION_CHECKS)
+                ? findConditions(sources, source, schema, join)
+                : [];
         const entry = {
             label: text,
             detail: condition?.text ?? "",

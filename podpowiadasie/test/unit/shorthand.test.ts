@@ -417,6 +417,12 @@ test("general names of related tables don't count with name matching off either"
     assert.equal(texts("user,address:m").length, 1);
 });
 
+test("finds foreign keys of any table in a huge database", () => {
+    const tables = Array.from({ length: 3000 }, (_, i) => table(`t${i}`, "id* int, x int"));
+    const schema = database(tables, [foreignKey("t10(x)", "t0(id)"), foreignKey("t2999(x)", "t0(id)")]);
+    assert.deepEqual(labels("t0,", schema), ["t10", "t2999"]);
+});
+
 test("is fast with 5,000 tables", () => {
     const tables = Array.from({ length: 5000 }, (_, i) => table(`table_${i}`, `id* int, table_${i >> 1}_id int, note int`));
     const keys = tables.slice(1).map((_, i) => foreignKey(`table_${i + 1}(table_${(i + 1) >> 1}_id)`, `table_${(i + 1) >> 1}(id)`));
