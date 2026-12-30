@@ -91,10 +91,10 @@ describe("table names", () => {
 
     test("nothing after an unknown table or a finished keyword", () => {
         assert.deepEqual(labels("nope,us"), []);
-        const schema = database([table("goods", "id* int"), table("end_user", "id* int")]);
-        assert.deepEqual(labels("go", schema), []);
+        const schema = database([table("beginners", "id* int"), table("end_user", "id* int")]);
+        assert.deepEqual(labels("begin", schema), []);
         assert.deepEqual(labels("end", schema), []);
-        assert.deepEqual(labels("goo", schema), ["goods"]);
+        assert.deepEqual(labels("beginn", schema), ["beginners"]);
     });
 });
 
@@ -320,7 +320,9 @@ describe("statements that change the first table", () => {
 
     test("insert takes one or two tables", () => {
         assert.deepEqual(labels("user,address,phone:i"), []);
-        assert.ok(!labels("user,address,phone:").includes("insert"));
+        assert.deepEqual([...new Set(labels("user,address,phone:"))], [
+            "select *", "select top 30", "select count(*)", "update", "delete",
+        ]);
     });
 });
 
@@ -367,7 +369,11 @@ describe("merge", () => {
     });
 
     test("no update if there are only key columns", () => {
-        assert.ok(!importInto("id* int, note int", "id int")[0]?.includes("when matched"));
+        assert.equal(
+            importInto("id* int, note int", "id int")[0],
+            "merge into [user] as u\nusing user_import as ui on u.id = ui.id" +
+                "\nwhen not matched then\n    insert (id) values (ui.id);",
+        );
     });
 
     test("doesn't match generic names of related tables", () => {
@@ -431,10 +437,14 @@ test("is fast with 5,000 tables", () => {
     const run = (sql: string) => completeShorthand(readShorthand(sql, sql.length)!, schema, join);
     run("table_1,ta");
     for (const sql of ["ta", "table_1,", "table_1,ta", "table_1,table_2", "table_1,table_2:s"]) {
-        const start = performance.now();
-        assert.ok(run(sql).length > 0);
-        const elapsed = performance.now() - start;
-        assert.ok(elapsed < 200, `${sql} took ${elapsed.toFixed(0)} ms`);
+        // The fastest of a few runs, because other tests run at the same time.
+        const times = Array.from({ length: 5 }, () => {
+            const start = performance.now();
+            assert.ok(run(sql).length > 0);
+            return performance.now() - start;
+        });
+        const elapsed = Math.min(...times);
+        assert.ok(elapsed < 50, `${sql} took ${elapsed.toFixed(0)} ms`);
         if (process.env.SHOW_TIMES) {
             console.log(sql, `${elapsed.toFixed(1)} ms`);
         }
