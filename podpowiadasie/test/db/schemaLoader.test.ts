@@ -223,6 +223,9 @@ describe("columns, keys and names", () => {
             create table child (id int primary key, pb int, pa int, off_id int, untrusted_id int,
                 constraint fk_order foreign key (pa, pb) references parent(a, b));
             create table no_key (id int not null unique);
+            create table person_node (id int primary key, name nvarchar(20)) as node;
+            create table knows_edge (since int) as edge;
+            create table sparse_set (id int primary key, a int sparse, b int sparse, extra xml column_set for all_sparse_columns);
             create table filled_in (id int identity primary key, a int not null, b as a + 1, c as a + 2 persisted not null,
                 v rowversion, d int default 1, valid_from datetime2 generated always as row start not null,
                 valid_to datetime2 generated always as row end not null, period for system_time (valid_from, valid_to));
@@ -277,6 +280,28 @@ describe("columns, keys and names", () => {
             findTable(schema, name).columns.filter((column) => !column.isGenerated).map((column) => column.name);
         assert.deepEqual(writable("filled_in"), ["a", "d"]);
         assert.deepEqual(writable("parent"), ["x", "b", "c", "a", "last"]);
+        // Column sets and graph columns. The ends of an edge have to be written.
+        assert.deepEqual(writable("sparse_set"), ["id", "a", "b"]);
+        assert.deepEqual(writable("person_node"), ["id", "name"]);
+        assert.deepEqual(writable("knows_edge").map((name) => name.replace(/_[0-9A-F]+$/, "")), ["$from_id", "$to_id", "since"]);
+    });
+
+    test("the server accepts an insert into graph tables and tables with a column set", async () => {
+        const session = await connect(DETAILS);
+        const join = createJoinCompletion({ nameMatching: true });
+        const write = (sql: string, values: string): string => {
+            const [entry] = completeShorthand(readShorthand(sql, sql.length)!, createSchemaIndex(schema), join);
+            return entry?.text.replace("…", values) ?? "";
+        };
+        try {
+            await session.run(write("person_node:i", "1, N'a'"));
+            await session.run(write("sparse_set:i", "1, 2, 3"));
+            const ends = "(select $node_id from person_node), (select $node_id from person_node)";
+            const edge = write("knows_edge:i", ends);
+            await session.run(edge.replace("values (", "select ").replace(/\)$/, ", 2020"));
+        } finally {
+            await session.close();
+        }
     });
 
     test("keeps table order for columns and key order for primary keys", () => {

@@ -1,5 +1,6 @@
 import { isRegularIdentifier, quoteIdentifier } from "./identifiers.ts";
 import type { JoinCompletion, JoinCondition } from "./joinCompletion.ts";
+import { STATEMENT_STARTS } from "./sqlContext.ts";
 import { findOperations, PLAIN_SELECT, toSnippet, toText } from "./statements.ts";
 import type { Join, Joins, Source } from "./statements.ts";
 import { scanUntil, unquote } from "./tokenizer.ts";
@@ -40,20 +41,19 @@ export interface ListEntry {
 }
 
 /** Names, then an optional operation. A double colon, as in `geography::Point`, doesn't match. */
-const SHORTHAND_LINE = /^[ \t]*[\p{L}_["][\p{L}\p{Nd}_@#$.,[\]" \t]*(?::(?<operation>[a-z]*\d*))?$/iu;
+const SHORTHAND_LINE =
+    /^[ \t]*(?=[\p{L}_["])(?:[\p{L}\p{M}\p{N}_@#$., \t]|\[(?:[^\]]|\]\])*\]|"[^"]*")+(?::(?<operation>[a-z]*\d*))?$/iu;
 
-// A finished keyword is never the start of a table name, so that Enter after GO or BEGIN gives a new line.
-const STATEMENT_WORDS = new Set(
-    (
-        "alter begin break close commit continue create deallocate declare delete deny drop else end exec execute " +
-        "fetch go goto grant if insert merge open print raiserror return revoke rollback save select set throw " +
-        "truncate update use waitfor while with"
-    ).split(" "),
-);
+// A finished keyword is never the start of a table name, so that Enter after GO, BEGIN or AS gives a new line. USE is
+// left out, because its database follows on the same line and many tables are called `user`.
+const KEYWORDS = new Set([
+    ...STATEMENT_STARTS.filter((word) => word !== "use"),
+    ...["go", "throw", "as", "except", "intersect", "union", "checkpoint", "reconfigure", "revert"],
+]);
 
 const MAX_TABLES = 50;
 const MAX_QUERIES = 6;
-/** Checking whether two tables are related takes a few microseconds, so there is a limit for huge databases. */
+/** Comparing the column names of two tables takes a few microseconds, so there is a limit for huge databases. */
 const MAX_RELATION_CHECKS = 2000;
 
 /** Recognises the shorthand. Returns undefined anywhere else, so normal SQL is left alone. */
@@ -71,7 +71,8 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
     const { tokens, inComment, database } = scanUntil(sql, namesEnd);
     const first = tokens.findIndex((token) => token.end > lineStart);
     const start = tokens[first]?.start ?? -1;
-    if (inComment || start < lineStart || (first > 0 && !startsNewBlock(sql, lineStart, start))) {
+    const previousEnd = tokens[first - 1]?.end ?? 0;
+    if (inComment || start < lineStart || (first > 0 && !startsNewBlock(sql, previousEnd, lineStart, start))) {
         return undefined;
     }
 
@@ -121,16 +122,21 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
     };
 }
 
-/** True after an empty line, if the line isn't indented. Then it doesn't continue the statement above. */
-function startsNewBlock(sql: string, lineStart: number, start: number): boolean {
-    return start === lineStart && /\n[ \t]*\r?\n$/.test(sql.slice(Math.max(0, lineStart - 200), lineStart));
+/** True after an empty line, maybe with comments in between, if the line isn't indented. */
+function startsNewBlock(sql: string, previousEnd: number, lineStart: number, start: number): boolean {
+    return (
+        start === lineStart &&
+        // The statement above goes on, e.g. with the next CTE.
+        !",(".includes(sql.charAt(previousEnd - 1)) &&
+        /\n[ \t]*\r?\n/.test(sql.slice(previousEnd, lineStart))
+    );
 }
 
 /** Whole queries first, then tables: related ones, then the rest. `join` finds the join conditions. */
 export function completeShorthand(shorthand: Shorthand, schema: SchemaIndex, join: JoinCompletion): ListEntry[] {
-    const { tables, typed, operation } = shorthand;
-    const isOneWord = operation === undefined && tables.length === 0 && typed.length === 1;
-    if (isOneWord && STATEMENT_WORDS.has((typed[0] ?? "").toLowerCase())) {
+    const { tables, operation, text } = shorthand;
+    // As written, because `[grant]` is a table.
+    if (KEYWORDS.has(text.toLowerCase())) {
         return [];
     }
     const earlier = tables.map((nameParts) => schema.findTable(nameParts));
@@ -217,7 +223,7 @@ function toRef({ alias, table }: Source): TableRef {
 }
 
 function tableEntries(
-    { typed, typedStart }: Shorthand,
+    { start: shorthandStart, typed, typedStart, text: written }: Shorthand,
     earlier: readonly Table[],
     schema: SchemaIndex,
     join: JoinCompletion,
@@ -240,13 +246,18 @@ function tableEntries(
         }
         const sources = addAliases([...earlier, table], (each) => each.name);
         const source = sources.pop();
+        // A foreign key is only a lookup, so the limit is for comparing names.
+        const hasKey = earlier.some((each) => schema.foreignKeysBetween(each, table).length > 0);
         const [condition] =
-            source && sources.length > 0 && i < MAX_RELATION_CHECKS ? findConditions(sources, source, schema, join) : [];
+            source && sources.length > 0 && (hasKey || i < MAX_RELATION_CHECKS)
+                ? findConditions(sources, source, schema, join)
+                : [];
         const entry = {
             label: text,
             detail: condition?.text ?? "",
             start: typedStart,
-            filterText: schemaName === undefined ? table.name : `${table.schema}.${table.name}`,
+            // What the user wrote, as for queries. We have already filtered and sorted.
+            filterText: written.slice(typedStart - shorthandStart),
             text,
         };
         (condition === undefined ? others : related).push(entry);
@@ -268,6 +279,9 @@ function shortName(table: Table, schema: SchemaIndex, inShorthand = false): stri
     if (schema.findTable([table.name]) !== table) {
         return fullName(table);
     }
+    if (inShorthand && KEYWORDS.has(table.name.toLowerCase())) {
+        return `[${table.name}]`;
+    }
     return inShorthand && isRegularIdentifier(table.name) ? table.name : quoteIdentifier(table.name);
 }
 
@@ -284,8 +298,9 @@ function addAliases(tables: readonly Table[], nameOf: (table: Table, i: number) 
     });
 }
 
-/** `order_line` and `OrderLine` give "ol". */
+/** `order_line` and `OrderLine` give "ol". Never needs brackets for its letters, or addAliases would not end. */
 function initials(name: string): string {
     const words = name.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ").match(/\p{L}[\p{L}\p{Nd}]*/gu) ?? [];
-    return words.map((word) => [...word][0]?.toLowerCase()).join("") || "t";
+    const letters = words.map((word) => [...word.toLowerCase()][0]).join("");
+    return isRegularIdentifier(letters) ? letters : "t";
 }

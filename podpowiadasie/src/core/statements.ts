@@ -1,5 +1,5 @@
 import { normalizeName, quoteIdentifier } from "./identifiers.ts";
-import { isGenericName } from "./joinCompletion.ts";
+import { areRelatedByName, isGenericName } from "./joinCompletion.ts";
 import type { JoinCondition } from "./joinCompletion.ts";
 import type { Table } from "./types.ts";
 
@@ -148,10 +148,11 @@ function writeInsert(joins: Joins): Statement[] {
         return [];
     }
     const { source, condition } = from;
+    const sameRows = holdSameRows(target.table, from);
     const values = columns.map((column): Part => {
         // The join says more than the names do.
         const joined = condition?.pairs.find(([left]) => left === column.name)?.[1];
-        const value = joined ?? findSameColumn(column.name, from);
+        const value = joined ?? findSameColumn(column.name, source.table, sameRows);
         return value === undefined ? EMPTY : columnOf(source, value);
     });
     const parts = [
@@ -172,8 +173,9 @@ function writeMerge([{ source: target }, from]: Joins): Statement[] {
     }
     const { source } = from;
     const { columns, primaryKey, uniqueKeys = [] } = target.table;
+    const sameRows = holdSameRows(target.table, from);
     const shared = columns.flatMap(({ name, isGenerated }) => {
-        const other = findSameColumn(name, from);
+        const other = findSameColumn(name, source.table, sameRows);
         return other === undefined ? [] : [{ name, isGenerated, value: columnOf(source, other) }];
     });
     const writable = shared.filter(({ isGenerated }) => !isGenerated);
@@ -220,14 +222,29 @@ function separate(parts: readonly Part[]): Part[] {
     return parts.flatMap((part, i) => (i === 0 ? [part] : [", ", part]));
 }
 
+/**
+ * True if the second table holds the same rows as the first, as an import table does. General names such as `name`
+ * then mean the same in both. That is so if the tables aren't related, or if the second one has a whole key of the
+ * first by specific names, and no other primary key.
+ */
+function holdSameRows(target: Table, { source, condition }: Join): boolean {
+    const other = source.table;
+    if (!condition && !areRelatedByName(target, other)) {
+        return true;
+    }
+    return [target.primaryKey, ...(target.uniqueKeys ?? [])].some((key) => {
+        const names = key.map((name) => findSameColumn(name, other, false));
+        return names.length > 0 && !names.includes(undefined) && other.primaryKey.every((name) => names.includes(name));
+    });
+}
+
 /** The column of the second table that holds the same thing, judged by its name. */
-function findSameColumn(columnName: string, { source, condition }: Join): string | undefined {
+function findSameColumn(columnName: string, { columns }: Table, sameRows: boolean): string | undefined {
     const name = normalizeName(columnName);
-    // In related tables, `id` and `name` describe different things. An import table has the same ones.
-    if (condition && isGenericName(name)) {
+    // In related tables, `id` and `name` describe different things.
+    if (!sameRows && isGenericName(name)) {
         return undefined;
     }
-    const { columns } = source.table;
     const same =
         columns.find((other) => other.name === columnName) ??
         columns.find((other) => normalizeName(other.name) === name);

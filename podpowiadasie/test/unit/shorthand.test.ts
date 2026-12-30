@@ -21,7 +21,7 @@ describe("where it applies", () => {
     const applies = (sql: string, offset = sql.length) => readShorthand(sql, offset) !== undefined;
 
     test("on a line of its own at the start of a statement", () => {
-        for (const before of ["", "use x\ngo\n", "select 1;\n", "-- note\n", "select 1 from a\n\n", "select 1\r\n\r\n", "go\n  "]) {
+        for (const before of ["", "use x\ngo\n", "select 1;\n", "-- note\n", "select 1 from a\n\n", "select 1\r\n\r\n", "go\n  ", "select 1 from a\n\n-- note\n"]) {
             assert.ok(applies(`${before}us`), JSON.stringify(before));
             assert.ok(applies(`${before}dbo.user, address`), JSON.stringify(before));
         }
@@ -32,6 +32,7 @@ describe("where it applies", () => {
         for (const sql of [
             "", " ", "select us", "select id,\nus", "select *\nfrom user\nus", "select\n\n    id, us", "user ", "user u",
             "user,,", ",us", "user.", "a.b.c", "-- us", "/* us", "'us", "user;us er", "exec us", "user = 1", "us(", "[us",
+            "with a as (select 1 x),\n\nus", "select id,\n\nus", "select 1 from a\n-- note\nus",
         ]) {
             assert.equal(applies(sql), sql === "user.", JSON.stringify(sql));
         }
@@ -90,11 +91,29 @@ describe("table names", () => {
 
     test("nothing after an unknown table or a finished keyword", () => {
         assert.deepEqual(labels("nope,us"), []);
-        const schema = database([table("goods", "id* int"), table("end_user", "id* int")]);
-        assert.deepEqual(labels("go", schema), []);
+        const schema = database([table("beginners", "id* int"), table("end_user", "id* int")]);
+        assert.deepEqual(labels("begin", schema), []);
         assert.deepEqual(labels("end", schema), []);
-        assert.deepEqual(labels("goo", schema), ["goods"]);
+        assert.deepEqual(labels("beginn", schema), ["beginners"]);
     });
+});
+
+test("no table names for a finished keyword", () => {
+    const schema = database(["assets", "Exceptions", "grant"].map((name) => table(name, "id* int")));
+    for (const word of ["as", "AS", "except", "grant"]) {
+        assert.deepEqual(labels(`create procedure dbo.x\n\n${word}`, schema), [], word);
+    }
+    assert.deepEqual(labels("create procedure dbo.x\n\nass", schema), ["assets"]);
+    assert.deepEqual(labels("gra", schema), ["[grant]"]);
+    assert.deepEqual(queries("[grant]", schema), ["select *\nfrom [grant] g"]);
+});
+
+test("the list keeps all tables in our order", () => {
+    for (const sql of ["[dbo].us", "[my sales].", "user,[my sales].inv", "user,OR"]) {
+        const found = entries(sql).filter(({ snippet }) => !snippet);
+        assert.ok(found.length > 0, sql);
+        assert.ok(found.every(({ start, filterText }) => filterText === sql.slice(start)), sql);
+    }
 });
 
 describe("queries", () => {
@@ -149,6 +168,20 @@ describe("queries", () => {
         assert.equal(entry?.text, "select *\nfrom item_state is2\njoin Order$Line ol on is2.id = ol.item_state_id");
         assert.ok(entry?.snippet?.includes("join Order\\$Line ol on"));
     });
+});
+
+test("names with any character in brackets", () => {
+    const schema = database([table("order-lines", "id* int"), table("a:b", "id* int")]);
+    assert.deepEqual(queries("[order-lines]", schema), ["select *\nfrom [order-lines] ol"]);
+    assert.deepEqual(labels("[a:b]:s5", schema), ["select top 5"]);
+    assert.equal(readShorthand(`print "${'a""'.repeat(40)}b`, 128), undefined);
+});
+
+test("aliases of names with unusual letters", () => {
+    const schema = database([table("Satış_İade", "id* int"), table("İl", "id* int"), table("𠮷野", "id* int")]);
+    assert.deepEqual(queries("Satış_İade", schema), ["select *\nfrom Satış_İade si"]);
+    assert.deepEqual(queries("[𠮷野]", schema), ["select *\nfrom [𠮷野] t"]);
+    assert.deepEqual(labels("i", schema), ["İl"]);
 });
 
 describe("operations after a colon", () => {
@@ -287,7 +320,9 @@ describe("statements that change the first table", () => {
 
     test("insert takes one or two tables", () => {
         assert.deepEqual(labels("user,address,phone:i"), []);
-        assert.ok(!labels("user,address,phone:").includes("insert"));
+        assert.deepEqual([...new Set(labels("user,address,phone:"))], [
+            "select *", "select top 30", "select count(*)", "update", "delete",
+        ]);
     });
 });
 
@@ -334,7 +369,11 @@ describe("merge", () => {
     });
 
     test("no update if there are only key columns", () => {
-        assert.ok(!importInto("id* int, note int", "id int")[0]?.includes("when matched"));
+        assert.equal(
+            importInto("id* int, note int", "id int")[0],
+            "merge into [user] as u\nusing user_import as ui on u.id = ui.id" +
+                "\nwhen not matched then\n    insert (id) values (ui.id);",
+        );
     });
 
     test("doesn't match generic names of related tables", () => {
@@ -355,6 +394,42 @@ describe("merge", () => {
     });
 });
 
+test("general names count if the second table holds the same rows", () => {
+    const columns = "product_id* int, name nvarchar, status int, price int";
+    for (const importColumns of [columns, columns.replace("*", "")]) {
+        const schema = database([table("product", columns), table("product_import", importColumns)]);
+        assert.equal(
+            queries("product,product_import:m", schema)[0],
+            "merge into product as p\nusing product_import as pi on p.product_id = pi.product_id" +
+                "\nwhen matched then\n    update set name = pi.name, status = pi.status, price = pi.price" +
+                "\nwhen not matched then\n    insert (product_id, name, status, price)" +
+                " values (pi.product_id, pi.name, pi.status, pi.price);",
+        );
+    }
+    // The status of an order isn't the status of the customer.
+    const related = database([
+        table("customer", "customer_id* int, status int"),
+        table("orders", "order_id* int, customer_id int, status int"),
+    ]);
+    assert.ok(queries("customer,orders:m", related)[0]?.includes("on c.customer_id = o.customer_id"));
+    assert.ok(!queries("customer,orders:m", related)[0]?.includes("status"));
+});
+
+test("general names of related tables don't count with name matching off either", () => {
+    const off = createJoinCompletion({ nameMatching: false });
+    const texts = (sql: string): string[] =>
+        completeShorthand(readShorthand(sql, sql.length)!, createSchemaIndex(withoutAddressKey), off).map(({ text }) => text);
+    assert.equal(texts("address,user:i")[0], "insert into address (id, userid, street)\nselect …, …, …\nfrom [user] u");
+    // Only the entry where the user writes the condition.
+    assert.equal(texts("user,address:m").length, 1);
+});
+
+test("finds foreign keys of any table in a huge database", () => {
+    const tables = Array.from({ length: 3000 }, (_, i) => table(`t${i}`, "id* int, x int"));
+    const schema = database(tables, [foreignKey("t10(x)", "t0(id)"), foreignKey("t2999(x)", "t0(id)")]);
+    assert.deepEqual(labels("t0,", schema), ["t10", "t2999"]);
+});
+
 test("is fast with 5,000 tables", () => {
     const tables = Array.from({ length: 5000 }, (_, i) => table(`table_${i}`, `id* int, table_${i >> 1}_id int, note int`));
     const keys = tables.slice(1).map((_, i) => foreignKey(`table_${i + 1}(table_${(i + 1) >> 1}_id)`, `table_${(i + 1) >> 1}(id)`));
@@ -362,10 +437,14 @@ test("is fast with 5,000 tables", () => {
     const run = (sql: string) => completeShorthand(readShorthand(sql, sql.length)!, schema, join);
     run("table_1,ta");
     for (const sql of ["ta", "table_1,", "table_1,ta", "table_1,table_2", "table_1,table_2:s"]) {
-        const start = performance.now();
-        assert.ok(run(sql).length > 0);
-        const elapsed = performance.now() - start;
-        assert.ok(elapsed < 200, `${sql} took ${elapsed.toFixed(0)} ms`);
+        // The fastest of a few runs, because other tests run at the same time.
+        const times = Array.from({ length: 5 }, () => {
+            const start = performance.now();
+            assert.ok(run(sql).length > 0);
+            return performance.now() - start;
+        });
+        const elapsed = Math.min(...times);
+        assert.ok(elapsed < 50, `${sql} took ${elapsed.toFixed(0)} ms`);
         if (process.env.SHOW_TIMES) {
             console.log(sql, `${elapsed.toFixed(1)} ms`);
         }

@@ -28,7 +28,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 | # | Question | Decision |
 |---|---|---|
 | Q1 | How do we work out the join columns? | Foreign keys first, then name matching if the two tables have no foreign key. No AI. |
-| Q2 | Where does the suggestion appear? | Only after `ON` in the first version. |
+| Q2 | Where does the suggestion appear? | Join conditions after `ON`, and queries from table names on a line of their own. |
 | Q3 | What if the file isn't connected? | No ghost text or popups. A status bar item shows it, and clicking it starts the mssql connect command. |
 | Q4 | Who is it for? | Everyone, through the public Marketplace. |
 | Q5 | What if several joins are possible? | Show the best one. VS Code's next/previous inline suggestion keys cycle through the rest. |
@@ -45,7 +45,7 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q16 | What if the script has `use sales`, but the user hasn't run it yet? | Below the `use`, suggest from `sales`, because that is where the script will run. If `sales` can't be opened, keep the file's own database. |
 | Q17 | Do we suggest when the user only places the cursor after `ON`? | Yes, after a mouse click, if there is no condition yet. Not when moving with the arrow keys, because ghost text would flash by. |
 | Q18 | How is it installed without internet access? | From two `.vsix` files: Microsoft's mssql package for the given system, which includes its database service, and ours. Tested on Linux with no network. The steps are in `README.md`. |
-| Q19 | Can we turn off mssql's suggestions? | Not on their own, because VS Code can't tell extensions apart here. Instead, lists don't open while typing in SQL files. `Ctrl+Space` still opens them, and a command brings them back. This is a default in our `package.json`, so the user's own settings win. |
+| Q19 | Can we turn off mssql's suggestions? | Not on their own, because VS Code can't tell extensions apart here. Instead, lists don't open while typing in SQL files. `Ctrl+Space` still opens them, and a command brings them back. This is a default in our `package.json`. Only a `[sql]` block in the user's or workspace's settings wins over it. A plain `editor.quickSuggestions` doesn't, because VS Code ranks language-specific defaults higher. |
 | Q20 | How can a user write a whole query quickly? | Type table names on a line of its own: `user,address`. No keyword such as `:join`, because the comma is enough and no T-SQL statement starts like that. Table names in the list make it easy to discover. |
 | Q21 | Does it have to work alongside GitHub Copilot? | No, it is for people who don't use Copilot. |
 | Q22 | How does the user pick something other than a plain `select`? | With a colon after the tables, `user,address:`, which lists operations. Letters after it filter the list, so `:s` shows only selects. Without a colon nothing changes. |
@@ -110,7 +110,7 @@ Tables written without a schema are looked up in the user's default schema, then
 - Write `AND` in capitals if the user wrote `ON` in capitals, otherwise `and`.
 - Add a space first if the cursor is directly after `ON`.
 
-When the user types a space after `ON`, or the dot of `on b.`, and there is a suggestion, close the IntelliSense dropdown if it would hide the ghost text. `Ctrl+Space` or typing a letter opens it again. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
+When the user types a space after `ON`, or the dot of `on b.`, and there is a suggestion, close the IntelliSense dropdown if it would hide the ghost text. `Ctrl+Space` opens it again, and so does a letter if automatic lists are on. Without this, the dropdown sometimes stays open and `Tab` replaces `on` with `OUTER JOIN`.
 
 The same conditions are the first entries of the suggestion list, so the list and the ghost text agree.
 
@@ -126,14 +126,14 @@ join address a on u.id = a.userid
 
 **Where it applies**
 
-- On one line with nothing after the cursor, at the start of a statement. That is the start of the file, after `;` or `GO`, or after an empty line if the names aren't indented.
-- Not for a finished keyword such as `go` or `begin`, so that `Enter` still gives a new line.
+- On one line with nothing after the cursor, at the start of a statement. That is the start of the file, after `;` or `GO`, or after an empty line if the names aren't indented. Comments may come in between. An empty line after `,` or `(` doesn't count, because the statement above goes on.
+- Not for a finished keyword such as `go`, `begin` or `as`, so that `Enter` still gives a new line.
 
 **The list**
 
-- It opens by itself after two letters, or after a comma, but only if a table matches. It closes when none does, and `Esc` keeps it closed for that name.
+- It opens by itself after two letters, or after a comma, but only if a table matches. It closes when none does. `Esc` keeps it closed until the next name, or until this one is deleted. With automatic lists on, VS Code opens and closes it by itself.
 - Order: finished queries, related tables with their condition, other tables.
-- Right after a comma, only related tables are shown if there are any.
+- Right after a comma, only related tables are shown if there are any. Relations found only by column names are checked for the first 2,000 matching tables, foreign keys for all.
 - Entries of other extensions can't be removed, so they follow ours.
 
 **The query**
@@ -167,10 +167,11 @@ Tables go on the left of the colon, the operation on the right. `▮` marks wher
 - `set` and `where` are left empty. If the user runs an unfinished `update` or `delete`, it is a syntax error and changes nothing.
 - `merge` doesn't use foreign keys, because they connect related rows, not the same row. It compares the primary key of the first table with columns of the same name in the second. An identity key is compared too.
 - `merge` has one entry for each way to match, in this order: primary key, each unique index whose columns are all in the second table, and an empty condition for the user to fill in. Filtered and disabled indexes don't count.
-- `merge` writes only columns that both tables have, by the same names as `insert` below. It never updates the primary key or the columns it matches on, and leaves out `when matched` if nothing else is left.
+- `merge` writes only columns that both tables have, by the same names as `insert` below. It never updates the primary key or the columns it matches on, and leaves out `when matched` if only such key columns are shared. If no shared column can be written, both branches are left for the user to fill in.
 - `insert` from another table fills in what it can and leaves the rest empty:
   - If the tables are related, the columns of the join condition, and columns with the same specific name. Generic names such as `id` or `name` don't count, as in section 5.1, because `address.id` isn't `user.id`.
-  - If they aren't related, as with an import table, all columns with the same name.
+  - If they aren't related, as with an import table, all columns with the same name. Tables count as related by their column names even if `join.nameMatching` is off.
+  - A table with a whole key of the first one, and no other primary key, counts as an import table even if section 5.1 finds a condition. If its key has only generic names, such as `id`, it doesn't.
   - Names are compared without case and underscores.
 - `merge` never deletes rows. The user can add `when not matched by source`.
 - Columns that can't be written, such as identity, computed and `rowversion` columns, are left out of `insert` and `merge`. A table with nothing else gets `insert into ... default values`.

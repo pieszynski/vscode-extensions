@@ -1,6 +1,6 @@
 # `podpowiadasie` extension
 
-SQL Server code completion for VS Code, shown as ghost text. Works on top of Microsoft's [SQL Server (mssql)](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension, version 1.47 or later.
+SQL Server code completion for VS Code: join conditions, whole queries from table names, and column names in `INSERT`. Works on top of Microsoft's [SQL Server (mssql)](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension, version 1.47 or later.
 
 **It turns off suggestion lists that open while you type in SQL files**, including those of other extensions. `Ctrl+Space` still opens them. To get them back, run `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` from the command palette.
 
@@ -17,7 +17,7 @@ If several joins are possible, `Alt+]` and `Alt+[` show the others. The same con
 
 ## Queries from table names
 
-On a line of its own, type the first two letters of a table and pick it from the list. After a comma, the list shows the tables related to it. When the names are complete, `Tab` turns them into a query:
+On a line of its own, at the start of the file or after `;`, `GO` or an empty line, type the first two letters of a table and pick it from the list. After a comma, the list shows the tables related to it. When the names are complete, `Tab` turns them into a query:
 
 ```sql
 user,address
@@ -29,7 +29,7 @@ from [user] u
 join address a on u.id = a.userid
 ```
 
-You can also type the names without using the list. It works with one table or several, in any order. If two tables can be joined in several ways, the list has an entry for each.
+You can also type the names without using the list. It works with one table or several, in any order. If two tables can be joined in several ways, the list has an entry for each, up to 6.
 
 Add a colon to choose another statement. Letters after it narrow down the list:
 
@@ -47,7 +47,7 @@ Add a colon to choose another statement. Letters after it narrow down the list:
 
 The first table is the one that changes. `set` and `where` are left empty, so an unfinished `update` or `delete` is a syntax error and changes nothing.
 
-For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted.
+For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted. If the second table looks related rather than a copy, for example an import table with an ID column of its own, general names such as `name` or `status` are left out, so check the columns.
 
 ## Column names in INSERT
 
@@ -75,8 +75,8 @@ The status bar then shows `podpowiadasie` with a tick. Hover over it to see whic
 
 * `podpowiadasie: Allow access to MSSQL connections` - needed once, and only listed until you approve
 * `podpowiadasie: Refresh database schema` - reads tables and keys again. Changes are also noticed automatically every few minutes
-* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files
-* `podpowiadasie.enabled` - turns all suggestions on or off
+* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files. It replaces your own `[sql]` values of `editor.quickSuggestions` and `editor.suggestOnTriggerCharacters`
+* `podpowiadasie.enabled` - turns all suggestions on or off. Lists still don't open while you type. To get them back, use the command above or disable the extension
 * `podpowiadasie.join.enabled` - turns join suggestions on or off
 * `podpowiadasie.join.nameMatching` - uses column names when there is no foreign key
 * `podpowiadasie.shorthand.enabled` - turns queries from table names on or off
@@ -113,7 +113,7 @@ To update, install newer files the same way.
 
 ## Build
 
-Needs Node.js only. Creates `podpowiadasie-<version>.vsix`.
+Needs Node.js 22.18 or later, and nothing else. Creates `podpowiadasie-<version>.vsix`.
 
 ```bash
 npm ci

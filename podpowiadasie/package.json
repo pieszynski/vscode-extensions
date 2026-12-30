@@ -1,7 +1,7 @@
 {
   "name": "podpowiadasie",
   "displayName": "podpowiadasie",
-  "description": "SQL Server code completion shown as ghost text",
+  "description": "SQL Server code completion: join conditions, whole queries from table names, and column names in INSERT",
   "version": "0.0.1",
   "publisher": "PrzemyslawPieszynski",
   "license": "AGPL-3.0-only",
