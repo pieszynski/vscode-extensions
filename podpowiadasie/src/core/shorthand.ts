@@ -1,5 +1,6 @@
 import { isRegularIdentifier, quoteIdentifier } from "./identifiers.ts";
 import type { JoinCompletion, JoinCondition } from "./joinCompletion.ts";
+import { STATEMENT_STARTS } from "./sqlContext.ts";
 import { findOperations, PLAIN_SELECT, toSnippet, toText } from "./statements.ts";
 import type { Join, Joins, Source } from "./statements.ts";
 import { scanUntil, unquote } from "./tokenizer.ts";
@@ -42,14 +43,12 @@ export interface ListEntry {
 /** Names, then an optional operation. A double colon, as in `geography::Point`, doesn't match. */
 const SHORTHAND_LINE = /^[ \t]*[\p{L}_["][\p{L}\p{Nd}_@#$.,[\]" \t]*(?::(?<operation>[a-z]*\d*))?$/iu;
 
-// A finished keyword is never the start of a table name, so that Enter after GO or BEGIN gives a new line.
-const STATEMENT_WORDS = new Set(
-    (
-        "alter begin break close commit continue create deallocate declare delete deny drop else end exec execute " +
-        "fetch go goto grant if insert merge open print raiserror return revoke rollback save select set throw " +
-        "truncate update use waitfor while with"
-    ).split(" "),
-);
+// A finished keyword is never the start of a table name, so that Enter after GO, BEGIN or AS gives a new line. USE is
+// left out, because its database follows on the same line and many tables are called `user`.
+const KEYWORDS = new Set([
+    ...STATEMENT_STARTS.filter((word) => word !== "use"),
+    ...["go", "throw", "as", "except", "intersect", "union", "checkpoint", "reconfigure", "revert"],
+]);
 
 const MAX_TABLES = 50;
 const MAX_QUERIES = 6;
@@ -128,9 +127,9 @@ function startsNewBlock(sql: string, lineStart: number, start: number): boolean 
 
 /** Whole queries first, then tables: related ones, then the rest. `join` finds the join conditions. */
 export function completeShorthand(shorthand: Shorthand, schema: SchemaIndex, join: JoinCompletion): ListEntry[] {
-    const { tables, typed, operation } = shorthand;
-    const isOneWord = operation === undefined && tables.length === 0 && typed.length === 1;
-    if (isOneWord && STATEMENT_WORDS.has((typed[0] ?? "").toLowerCase())) {
+    const { tables, operation, text } = shorthand;
+    // As written, because `[grant]` is a table.
+    if (KEYWORDS.has(text.toLowerCase())) {
         return [];
     }
     const earlier = tables.map((nameParts) => schema.findTable(nameParts));
@@ -267,6 +266,9 @@ function fullName(table: Table): string {
 function shortName(table: Table, schema: SchemaIndex, inShorthand = false): string {
     if (schema.findTable([table.name]) !== table) {
         return fullName(table);
+    }
+    if (inShorthand && KEYWORDS.has(table.name.toLowerCase())) {
+        return `[${table.name}]`;
     }
     return inShorthand && isRegularIdentifier(table.name) ? table.name : quoteIdentifier(table.name);
 }

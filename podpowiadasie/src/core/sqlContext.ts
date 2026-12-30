@@ -641,16 +641,20 @@ const JOIN_HINTS = new Set(["loop", "hash", "merge", "remote"]);
 const SET_OPERATORS = new Set(["union", "except", "intersect"]);
 const QUERY_STARTS = new Set(["select", "values", "with", "insert", "update", "delete", "merge"]);
 
+/** Words that start a statement, or a part of one such as ELSE. */
+export const STATEMENT_STARTS = [
+    ...["select", "insert", "update", "delete", "merge", "with", "truncate", "bulk"],
+    ...["declare", "set", "if", "else", "while", "begin", "end", "break", "continue", "return", "goto", "waitfor"],
+    ...["exec", "execute", "print", "raiserror", "create", "alter", "drop", "use", "grant", "deny", "revoke"],
+    ...["open", "fetch", "close", "deallocate", "commit", "rollback", "save", "backup", "restore", "dbcc", "kill"],
+];
+
 /** Words that can't be part of a condition. They can't be an alias without brackets either. */
 const CONDITION_ENDS = new Set([
     ...JOIN_STARTS,
     ...SET_OPERATORS,
     ...["on", "from", "where", "group", "order", "having", "option", "for", "into", "pivot", "unpivot"],
-    // Starts of statements.
-    ...["select", "insert", "update", "delete", "merge", "with", "truncate", "bulk"],
-    ...["declare", "set", "if", "else", "while", "begin", "end", "break", "continue", "return", "goto", "waitfor"],
-    ...["exec", "execute", "print", "raiserror", "create", "alter", "drop", "use", "grant", "deny", "revoke"],
-    ...["open", "fetch", "close", "deallocate", "commit", "rollback", "save", "backup", "restore", "dbcc", "kill"],
+    ...STATEMENT_STARTS,
 ]);
 
 /** Words that are syntax even where a table name is expected. */

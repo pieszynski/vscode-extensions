@@ -97,6 +97,16 @@ describe("table names", () => {
     });
 });
 
+test("no table names for a finished keyword", () => {
+    const schema = database(["assets", "Exceptions", "grant"].map((name) => table(name, "id* int")));
+    for (const word of ["as", "AS", "except", "grant"]) {
+        assert.deepEqual(labels(`create procedure dbo.x\n\n${word}`, schema), [], word);
+    }
+    assert.deepEqual(labels("create procedure dbo.x\n\nass", schema), ["assets"]);
+    assert.deepEqual(labels("gra", schema), ["[grant]"]);
+    assert.deepEqual(queries("[grant]", schema), ["select *\nfrom [grant] g"]);
+});
+
 describe("queries", () => {
     test("one table", () => {
         assert.deepEqual(queries("user"), ["select *\nfrom [user] u"]);
