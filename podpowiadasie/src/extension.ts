@@ -101,7 +101,7 @@ export function activate(context: vscode.ExtensionContext): void {
                       )
                     : on
                       ? vscode.l10n.t("Suggestion lists now open while you type in SQL files.")
-                      : vscode.l10n.t("Suggestion lists in SQL files now open only with Ctrl+Space."),
+                      : vscode.l10n.t("Suggestion lists in SQL files no longer open while you type, except for table names."),
             );
         }),
         vscode.commands.registerCommand(CLICK_COMMAND, async () => {

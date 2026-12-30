@@ -2,10 +2,10 @@
   "command.allowAccess": "Allow access to MSSQL connections",
   "command.refreshSchema": "Refresh database schema",
   "command.toggleAutomaticLists": "Turn automatic suggestion lists in SQL files on or off",
-  "configuration.enabled": "Show suggestions in SQL files.",
+  "configuration.enabled": "Show suggestions in SQL files. If you turn this off, lists still don't open while you type. To get them back, run the command that turns automatic suggestion lists on, or disable the extension.",
   "configuration.insert.enabled": "In an INSERT, show the name of the column that the value at the cursor goes into.",
   "configuration.join.enabled": "Suggest join conditions after ON.",
   "configuration.join.nameMatching": "If two tables have no foreign key between them, suggest a condition based on column names.",
   "configuration.schemaCheckInterval": "Minutes between checks for changes in the database schema. The checks run only while you use a SQL file. 0 turns them off.",
-  "configuration.shorthand.enabled": "Write queries as a list of tables, such as user,address, and turn them into a SELECT with joins."
+  "configuration.shorthand.enabled": "Write queries as a list of tables, such as user,address, and turn them into a SELECT with joins, or into an INSERT, UPDATE, DELETE or MERGE after a colon."
 }

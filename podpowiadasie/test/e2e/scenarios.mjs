@@ -167,7 +167,7 @@ export const scenarios = {
     await ready(); check("off by default", !(await opens()));
     const on = await toggle(); check("the command turns them on", /now open while you type/.test(on) && (await opens()), on);
     check("we don't close automatic lists", await opens("ins"), await rows());
-    const off = await toggle(); check("and off again", /now open only|no longer open/.test(off) && !(await opens()), off);
+    const off = await toggle(); check("and off again", /no longer open/.test(off) && !(await opens()), off);
     // The user's own value for all lists, in the short form.
     settings["[sql]"] = { "editor.quickSuggestions": false }; save(); await sleep(1000); const own = await toggle(); check("on with one run, from the user's own value", /now open while you type/.test(own) && (await opens()), own);
     fs.mkdirSync(path.join(ws, ".vscode"), { recursive: true }); fs.writeFileSync(path.join(ws, ".vscode/settings.json"), JSON.stringify({ "[sql]": { "editor.quickSuggestions": { other: "off", comments: "off", strings: "off" } } })); await sleep(1500);
