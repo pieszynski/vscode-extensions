@@ -71,7 +71,8 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
     const { tokens, inComment, database } = scanUntil(sql, namesEnd);
     const first = tokens.findIndex((token) => token.end > lineStart);
     const start = tokens[first]?.start ?? -1;
-    if (inComment || start < lineStart || (first > 0 && !startsNewBlock(sql, lineStart, start))) {
+    const previousEnd = tokens[first - 1]?.end ?? 0;
+    if (inComment || start < lineStart || (first > 0 && !startsNewBlock(sql, previousEnd, lineStart, start))) {
         return undefined;
     }
 
@@ -121,9 +122,14 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
     };
 }
 
-/** True after an empty line, if the line isn't indented. Then it doesn't continue the statement above. */
-function startsNewBlock(sql: string, lineStart: number, start: number): boolean {
-    return start === lineStart && /\n[ \t]*\r?\n$/.test(sql.slice(Math.max(0, lineStart - 200), lineStart));
+/** True after an empty line, maybe with comments in between, if the line isn't indented. */
+function startsNewBlock(sql: string, previousEnd: number, lineStart: number, start: number): boolean {
+    return (
+        start === lineStart &&
+        // The statement above goes on, e.g. with the next CTE.
+        !",(".includes(sql.charAt(previousEnd - 1)) &&
+        /\n[ \t]*\r?\n/.test(sql.slice(previousEnd, lineStart))
+    );
 }
 
 /** Whole queries first, then tables: related ones, then the rest. `join` finds the join conditions. */

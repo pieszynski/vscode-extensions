@@ -21,7 +21,7 @@ describe("where it applies", () => {
     const applies = (sql: string, offset = sql.length) => readShorthand(sql, offset) !== undefined;
 
     test("on a line of its own at the start of a statement", () => {
-        for (const before of ["", "use x\ngo\n", "select 1;\n", "-- note\n", "select 1 from a\n\n", "select 1\r\n\r\n", "go\n  "]) {
+        for (const before of ["", "use x\ngo\n", "select 1;\n", "-- note\n", "select 1 from a\n\n", "select 1\r\n\r\n", "go\n  ", "select 1 from a\n\n-- note\n"]) {
             assert.ok(applies(`${before}us`), JSON.stringify(before));
             assert.ok(applies(`${before}dbo.user, address`), JSON.stringify(before));
         }
@@ -32,6 +32,7 @@ describe("where it applies", () => {
         for (const sql of [
             "", " ", "select us", "select id,\nus", "select *\nfrom user\nus", "select\n\n    id, us", "user ", "user u",
             "user,,", ",us", "user.", "a.b.c", "-- us", "/* us", "'us", "user;us er", "exec us", "user = 1", "us(", "[us",
+            "with a as (select 1 x),\n\nus", "select id,\n\nus", "select 1 from a\n-- note\nus",
         ]) {
             assert.equal(applies(sql), sql === "user.", JSON.stringify(sql));
         }

@@ -126,7 +126,7 @@ join address a on u.id = a.userid
 
 **Where it applies**
 
-- On one line with nothing after the cursor, at the start of a statement. That is the start of the file, after `;` or `GO`, or after an empty line if the names aren't indented.
+- On one line with nothing after the cursor, at the start of a statement. That is the start of the file, after `;` or `GO`, or after an empty line if the names aren't indented. Comments may come in between. An empty line after `,` or `(` doesn't count, because the statement above goes on.
 - Not for a finished keyword such as `go`, `begin` or `as`, so that `Enter` still gives a new line.
 
 **The list**
