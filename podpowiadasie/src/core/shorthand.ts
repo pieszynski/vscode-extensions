@@ -41,7 +41,8 @@ export interface ListEntry {
 }
 
 /** Names, then an optional operation. A double colon, as in `geography::Point`, doesn't match. */
-const SHORTHAND_LINE = /^[ \t]*[\p{L}_["][\p{L}\p{Nd}_@#$.,[\]" \t]*(?::(?<operation>[a-z]*\d*))?$/iu;
+const SHORTHAND_LINE =
+    /^[ \t]*(?=[\p{L}_["])(?:[\p{L}\p{M}\p{N}_@#$., \t]|\[(?:[^\]]|\]\])*\]|"[^"]*")+(?::(?<operation>[a-z]*\d*))?$/iu;
 
 // A finished keyword is never the start of a table name, so that Enter after GO, BEGIN or AS gives a new line. USE is
 // left out, because its database follows on the same line and many tables are called `user`.

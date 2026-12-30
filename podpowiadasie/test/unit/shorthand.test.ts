@@ -161,6 +161,13 @@ describe("queries", () => {
     });
 });
 
+test("names with any character in brackets", () => {
+    const schema = database([table("order-lines", "id* int"), table("a:b", "id* int")]);
+    assert.deepEqual(queries("[order-lines]", schema), ["select *\nfrom [order-lines] ol"]);
+    assert.deepEqual(labels("[a:b]:s5", schema), ["select top 5"]);
+    assert.equal(readShorthand(`print "${'a""'.repeat(40)}b`, 128), undefined);
+});
+
 test("aliases of names with unusual letters", () => {
     const schema = database([table("Satış_İade", "id* int"), table("İl", "id* int"), table("𠮷野", "id* int")]);
     assert.deepEqual(queries("Satış_İade", schema), ["select *\nfrom Satış_İade si"]);
