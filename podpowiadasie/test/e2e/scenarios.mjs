@@ -159,7 +159,7 @@ export const scenarios = {
     const hint = () => w.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line span")].map((e) => getComputedStyle(e, "::after").content).filter((c) => c && c !== "none" && c !== "normal").map((c) => c.replace(/^"|"$/g, "")).join("|"));
     const shows = (name) => until(async () => (await hint()) === name, 3000);
     await focus(); await clear(); await typeLines("insert into [user] (id, name, [birth date])\nvalues ("); check("first column", await shows("id"), await hint());
-    await type("5"); check("still there after a value", await shows("id"), await hint()); await shot("filled"); await type(","); check("second column", await shows("name"), await hint()); await shot("hint");
+    await type("5"); await sleep(300); check("still there after a value", await shows("id"), await hint()); await shot("filled"); await type(","); check("second column", await shows("name"), await hint()); await shot("hint");
     const box = await w.evaluate(() => { const span = [...document.querySelectorAll(".monaco-editor .view-line span")].find((e) => /name/.test(getComputedStyle(e, "::after").content)); const c = document.querySelector(".monaco-editor .cursor").getBoundingClientRect(), r = span.getBoundingClientRect(); return { cursor: c.left, hintStart: r.left, hintEnd: r.right }; });
     check("the cursor is in front of the hint", Math.abs(box.cursor - box.hintStart) < 4, box);
     await type("'a, b', "); check("a comma in a string doesn't count", await shows("birth date"), await hint());
@@ -167,6 +167,10 @@ export const scenarios = {
     await w.keyboard.press("ControlOrMeta+ArrowLeft"); await w.keyboard.press("ArrowLeft"); await w.keyboard.press("ArrowLeft"); await w.keyboard.press("ArrowLeft"); check("moving into a filled value", await shows("name"), await hint()); await shot("inside");
     await w.keyboard.press("ArrowUp"); check("gone when the cursor leaves", await shows(""), await hint());
     await clear(); await typeLines("insert into [user] (id, name)\nselect 1, "); check("select list", await shows("name"), await hint());
+    const look = () => w.evaluate(() => { const s = [...document.querySelectorAll(".monaco-editor .view-line span")].map((e) => getComputedStyle(e, "::after")).find((c) => /name/.test(c.content)); return s && { color: s.color, border: s.borderTopWidth + " " + s.borderTopStyle + " " + s.borderTopColor }; });
+    const visible = (l) => !!l && !/^rgba\(.*, 0\)$/.test(l.color); const dark = await look(); check("the hint has a colour", visible(dark), dark);
+    for (const theme of ["Default High Contrast", "Default High Contrast Light"]) { settings["workbench.colorTheme"] = theme; save(); await sleep(2500); const l = await look(); check("and in " + theme, visible(l) && l.color !== dark?.color, l); await shot(theme.replaceAll(" ", "-")); }
+    delete settings["workbench.colorTheme"]; save(); await sleep(2000);
     settings["podpowiadasie.insert.enabled"] = false; save(); check("setting off", await shows(""), await hint());
   },
   // The file stays connected to master, because nothing here runs the script.

@@ -24,7 +24,10 @@ export function registerInsertHint(): vscode.Disposable {
             const position = editor.document.positionAt(column.end);
             const after = {
                 contentText: column.name,
-                color: new vscode.ThemeColor("editorGhostText.foreground"),
+                // The colour of ghost text has no value in high contrast themes, where VS Code draws a border around it.
+                color: new vscode.ThemeColor("editorInlayHint.foreground"),
+                border: "1px solid",
+                borderColor: new vscode.ThemeColor("editorGhostText.border"),
                 margin: column.isEmpty ? "0" : "0 0 0 1ch",
             };
             editor.setDecorations(type, [{ range: new vscode.Range(position, position), renderOptions: { after } }]);
@@ -32,20 +35,29 @@ export function registerInsertHint(): vscode.Disposable {
         }
     }
 
+    let timer: NodeJS.Timeout | undefined;
+    /** A key press reports the new text and the new cursor one after the other. One update is enough for both. */
+    function updateSoon(): void {
+        timer ??= setTimeout(() => {
+            timer = undefined;
+            update();
+        }, 10);
+    }
+
+    update();
     return vscode.Disposable.from(
         type,
+        new vscode.Disposable(() => clearTimeout(timer)),
         vscode.window.onDidChangeActiveTextEditor(update),
-        vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
-            if (textEditor === vscode.window.activeTextEditor) {
-                update();
-            }
-        }),
+        vscode.window.onDidChangeTextEditorSelection(updateSoon),
         // The cursor can stay where it is, e.g. when deleting the text after it.
         vscode.workspace.onDidChangeTextDocument(({ document }) => {
             if (document === vscode.window.activeTextEditor?.document) {
-                update();
+                updateSoon();
             }
         }),
+        // Also happens when the language of an open file changes.
+        vscode.workspace.onDidOpenTextDocument(updateSoon),
         vscode.workspace.onDidChangeConfiguration((event) => {
             if (event.affectsConfiguration("podpowiadasie")) {
                 update();
