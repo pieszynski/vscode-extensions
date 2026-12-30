@@ -62,6 +62,7 @@ export function createSchemaIndex(schema: DatabaseSchema): SchemaIndex {
     }
 
     return {
+        tables: schema.tables,
         findTable(nameParts) {
             const [first, second] = nameParts;
             if (first === undefined || nameParts.length > 2) {

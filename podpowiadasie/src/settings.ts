@@ -1,0 +1,35 @@
+import * as vscode from "vscode";
+import { createJoinCompletion } from "./core/joinCompletion.ts";
+import type { JoinCompletion } from "./core/joinCompletion.ts";
+import type { CompletionModule } from "./core/types.ts";
+
+// Settings are read every time, so that changes apply immediately.
+
+export function isEnabled(feature: "insert" | "join" | "shorthand"): boolean {
+    const settings = vscode.workspace.getConfiguration("podpowiadasie");
+    return settings.get("enabled", true) && settings.get(`${feature}.enabled`, true);
+}
+
+export function joinModule(): JoinCompletion {
+    const nameMatching = vscode.workspace.getConfiguration("podpowiadasie").get("join.nameMatching", true);
+    return createJoinCompletion({ nameMatching });
+}
+
+export function enabledModules(): CompletionModule[] {
+    return isEnabled("join") ? [joinModule()] : [];
+}
+
+/**
+ * Turns the lists that open while typing in SQL files on or off, including those of other extensions. They are off
+ * by default, see configurationDefaults in package.json. Returns true if they are on now.
+ */
+export async function toggleAutomaticLists(): Promise<boolean> {
+    const editor = vscode.workspace.getConfiguration("editor", { languageId: "sql" });
+    const current = editor.get<{ other?: unknown }>("quickSuggestions");
+    const turnOn = current?.other === "off" || current?.other === false;
+    const set = (name: string, value: unknown) =>
+        editor.update(name, turnOn ? value : undefined, vscode.ConfigurationTarget.Global, true);
+    await set("quickSuggestions", { other: "on", comments: "off", strings: "off" });
+    await set("suggestOnTriggerCharacters", true);
+    return turnOn;
+}

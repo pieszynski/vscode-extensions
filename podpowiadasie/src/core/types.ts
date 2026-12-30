@@ -50,6 +50,8 @@ export interface Column {
     readonly name: string;
     /** Base system type name in lower case, without length, e.g. "int" or "nvarchar". */
     readonly type: string;
+    /** Set if the server fills it in and it can't be written: identity, computed and rowversion columns. */
+    readonly isGenerated?: true;
 }
 
 export interface Table {
@@ -59,6 +61,8 @@ export interface Table {
     readonly columns: readonly Column[];
     /** Primary key column names in key order, empty if there is none. */
     readonly primaryKey: readonly string[];
+    /** Columns of each other unique index and constraint, missing if there are none. */
+    readonly uniqueKeys?: readonly (readonly string[])[];
 }
 
 export interface ForeignKey {
@@ -79,6 +83,7 @@ export interface DatabaseSchema {
 
 /** Fast lookups over a DatabaseSchema. Built once per load, then used on every keystroke. */
 export interface SchemaIndex {
+    readonly tables: readonly Table[];
     /** Finds a table by one or two name parts. Prefers an exact match, then ignores case. */
     findTable(nameParts: readonly string[]): Table | undefined;
     /** Foreign keys between two tables, in either direction. Both arguments may be the same table. */

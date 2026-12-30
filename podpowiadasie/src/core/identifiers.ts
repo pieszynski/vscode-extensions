@@ -25,13 +25,14 @@ const REGULAR_IDENTIFIER = /^[\p{L}_][\p{L}\p{Nd}_@#$]*$/u;
 // T-SQL doesn't allow these in regular identifiers, even when they are letters.
 const SUPPLEMENTARY_CHARACTER = /[\u{10000}-\u{10FFFF}]/u;
 
+/** True if the name needs no brackets, unless it is a reserved word. */
+export function isRegularIdentifier(name: string): boolean {
+    return REGULAR_IDENTIFIER.test(name) && !SUPPLEMENTARY_CHARACTER.test(name);
+}
+
 /** Puts brackets around a name only when T-SQL requires them. */
 export function quoteIdentifier(name: string): string {
-    const isRegular =
-        REGULAR_IDENTIFIER.test(name) &&
-        !SUPPLEMENTARY_CHARACTER.test(name) &&
-        !RESERVED_WORDS.has(name.toLowerCase());
-    return isRegular ? name : `[${name.replaceAll("]", "]]")}]`;
+    return isRegularIdentifier(name) && !RESERVED_WORDS.has(name.toLowerCase()) ? name : `[${name.replaceAll("]", "]]")}]`;
 }
 
 /**

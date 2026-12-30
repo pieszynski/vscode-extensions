@@ -1,8 +1,7 @@
 import * as vscode from "vscode";
-import { createJoinCompletion } from "./core/joinCompletion.ts";
 import { suggest } from "./core/suggest.ts";
-import type { CompletionModule } from "./core/types.ts";
 import type { SchemaStore } from "./schemaStore.ts";
+import { enabledModules } from "./settings.ts";
 
 interface DocumentVersion {
     readonly document: vscode.TextDocument;
@@ -101,19 +100,6 @@ export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions
         },
         dispose: () => registrations.dispose(),
     };
-}
-
-/** Reads the settings every time, so that changes apply immediately. */
-function enabledModules(): CompletionModule[] {
-    const settings = vscode.workspace.getConfiguration("podpowiadasie");
-    if (!settings.get("enabled", true)) {
-        return [];
-    }
-    const modules: CompletionModule[] = [];
-    if (settings.get("join.enabled", true)) {
-        modules.push(createJoinCompletion({ nameMatching: settings.get("join.nameMatching", true) }));
-    }
-    return modules;
 }
 
 /** The cursor position, if the user has just typed whitespace after ON, or the dot of `on b.`, in the active editor. */

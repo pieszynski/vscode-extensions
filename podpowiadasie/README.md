@@ -2,14 +2,67 @@
 
 SQL Server code completion for VS Code, shown as ghost text. Works on top of Microsoft's [SQL Server (mssql)](https://marketplace.visualstudio.com/items?itemName=ms-mssql.mssql) extension, version 1.47 or later.
 
-So far it completes join conditions. Type `ON` and a space, or click after an `ON` that has no condition yet, and press `Tab` to accept:
+**It turns off suggestion lists that open while you type in SQL files**, including those of other extensions. `Ctrl+Space` still opens them. To get them back, run `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` from the command palette.
+
+## Join conditions
+
+Type `ON` and a space, or click after an `ON` that has no condition yet, and press `Tab` to accept:
 
 ```sql
 select a.name, b.street from [user] as a join address b on ▮
                                                            a.id = b.userid
 ```
 
-Suggestions come from the foreign keys in your database. If two tables have none, matching column names are used. No AI is involved, and nothing about your database is written to disk.
+If several joins are possible, `Alt+]` and `Alt+[` show the others. The same conditions are at the top of the list that `Ctrl+Space` opens.
+
+## Queries from table names
+
+On a line of its own, type the first two letters of a table and pick it from the list. After a comma, the list shows the tables related to it. When the names are complete, `Tab` turns them into a query:
+
+```sql
+user,address
+```
+
+```sql
+select *
+from [user] u
+join address a on u.id = a.userid
+```
+
+You can also type the names without using the list. It works with one table or several, in any order. If two tables can be joined in several ways, the list has an entry for each.
+
+Add a colon to choose another statement. Letters after it narrow down the list:
+
+| Type | To get |
+|---|---|
+| `user,address:` | A list of all statements |
+| `user,address:s` | `select *`, `select top 30` or `select count(*)` |
+| `user,address:s58` | `select top 58 *` |
+| `user,address:sc` | `select count(*)` |
+| `address:i` | `insert into address (...) values (...)` |
+| `address,user:i` | `insert into address (...) select ... from [user]` |
+| `address:u`, `address,user:u` | `update` of `address` |
+| `address:d`, `address,user:d` | `delete` from `address` |
+| `user,user_import:m` | `merge` into `user` from `user_import` |
+
+The first table is the one that changes. `set` and `where` are left empty, so an unfinished `update` or `delete` is a syntax error and changes nothing.
+
+For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted.
+
+## Column names in INSERT
+
+Grey text shows which column the value at the cursor goes into:
+
+```sql
+insert into [user] (id, name)
+values (5, ▮name)
+```
+
+Click on a value you have already written, and the name appears after it. It is only a hint, so `Tab` doesn't write it. It works for `values` and `select`, needs the column list in the SQL, and doesn't need a connection.
+
+## Where suggestions come from
+
+From the foreign keys in your database. If two tables have none, matching column names are used. No AI is involved, and nothing about your database is written to disk.
 
 ## First use
 
@@ -18,15 +71,16 @@ Suggestions come from the foreign keys in your database. If two tables have none
 
 The status bar then shows `podpowiadasie` with a tick. Hover over it to see which database the suggestions come from. If there is a `use` statement above the cursor, that database is used, even before you run it.
 
-If several joins are possible, `Alt+]` and `Alt+[` show the others.
-
 ## Commands and settings
 
 * `podpowiadasie: Allow access to MSSQL connections` - needed once, and only listed until you approve
 * `podpowiadasie: Refresh database schema` - reads tables and keys again. Changes are also noticed automatically every few minutes
+* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files
 * `podpowiadasie.enabled` - turns all suggestions on or off
 * `podpowiadasie.join.enabled` - turns join suggestions on or off
 * `podpowiadasie.join.nameMatching` - uses column names when there is no foreign key
+* `podpowiadasie.shorthand.enabled` - turns queries from table names on or off
+* `podpowiadasie.insert.enabled` - turns column names in `INSERT` on or off
 * `podpowiadasie.schemaCheckInterval` - minutes between checks for schema changes, `0` turns them off
 
 ## Offline installation
@@ -74,4 +128,4 @@ npm run package
 | `npm run test:db` | SQL Server, started with `docker compose up -d` in the `test` folder |
 | `npm run test:e2e` | SQL Server with `test/schema.sql` loaded, VS Code, and an extensions folder with mssql installed |
 
-The end-to-end tests read two environment variables: `PODPOWIADASIE_VSCODE` is the path of the VS Code executable, and `PODPOWIADASIE_EXTENSIONS` is the extensions folder. They have only been run on Linux. The requirements are in [PRD.md](PRD.md).
+The end-to-end tests read two environment variables: `PODPOWIADASIE_VSCODE` is the path of the VS Code executable, and `PODPOWIADASIE_EXTENSIONS` is the extensions folder. They have only been run on Linux. The requirements are in [PRD.md](https://github.com/pieszynski/vscode-extensions/blob/main/podpowiadasie/PRD.md).

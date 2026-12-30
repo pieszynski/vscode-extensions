@@ -17,5 +17,7 @@
   "podpowiadasie needs a newer version of the MSSQL extension. Update it, then restart VS Code.": "podpowiadasie wymaga nowszej wersji rozszerzenia MSSQL. Zaktualizuj je, a potem uruchom ponownie VS Code.",
   "1 table": "tabele: 1",
   "{0} tables": "tabele: {0}",
-  "Suggestions come from {0} ({1}). Click to refresh the database schema.": "Podpowiedzi pochodzą z bazy {0} ({1}). Kliknij, aby odświeżyć schemat bazy."
+  "Suggestions come from {0} ({1}). Click to refresh the database schema.": "Podpowiedzi pochodzą z bazy {0} ({1}). Kliknij, aby odświeżyć schemat bazy.",
+  "Suggestion lists now open while you type in SQL files.": "Listy podpowiedzi otwierają się teraz podczas pisania w plikach SQL.",
+  "Suggestion lists in SQL files now open only with Ctrl+Space.": "Listy podpowiedzi w plikach SQL otwiera teraz tylko Ctrl+Spacja."
 }

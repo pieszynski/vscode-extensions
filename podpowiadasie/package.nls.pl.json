@@ -1,8 +1,11 @@
 {
   "command.allowAccess": "Zezwól na dostęp do połączeń z rozszerzenia MSSQL",
   "command.refreshSchema": "Odśwież schemat bazy danych",
+  "command.toggleAutomaticLists": "Włącz lub wyłącz automatyczne listy podpowiedzi w plikach SQL",
   "configuration.enabled": "Pokazuj podpowiedzi w plikach SQL.",
+  "configuration.insert.enabled": "Pokazuj w INSERT nazwę kolumny, do której trafi wartość przy kursorze.",
   "configuration.join.enabled": "Podpowiadaj warunki złączeń po ON.",
   "configuration.join.nameMatching": "Jeśli dwóch tabel nie łączy klucz obcy, podpowiadaj warunek na podstawie nazw kolumn.",
-  "configuration.schemaCheckInterval": "Co ile minut sprawdzać, czy schemat bazy danych się zmienił. Sprawdzanie działa tylko podczas pracy z plikiem SQL. 0 je wyłącza."
+  "configuration.schemaCheckInterval": "Co ile minut sprawdzać, czy schemat bazy danych się zmienił. Sprawdzanie działa tylko podczas pracy z plikiem SQL. 0 je wyłącza.",
+  "configuration.shorthand.enabled": "Pisz zapytania jako listę tabel, na przykład user,address, i zamieniaj je na SELECT ze złączeniami."
 }

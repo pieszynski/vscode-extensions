@@ -7,16 +7,17 @@ function splitName(name: string): { schema: string; table: string } {
 
 /**
  * Example: `table("sales.invoice", "id* int, user id int")`.
- * `*` marks primary key columns and the last word is the type.
+ * `*` marks primary key columns, `!` after it columns that can't be written, and the last word is the type.
  */
 export function table(name: string, columnList: string): Table {
     const columns: Column[] = [];
     const primaryKey: string[] = [];
     for (const item of columnList.split(",").map((text) => text.trim())) {
         const space = item.lastIndexOf(" ");
-        const marked = item.slice(0, space);
+        const isGenerated = item.charAt(space - 1) === "!";
+        const marked = item.slice(0, isGenerated ? space - 1 : space);
         const columnName = marked.endsWith("*") ? marked.slice(0, -1) : marked;
-        columns.push({ name: columnName, type: item.slice(space + 1) });
+        columns.push({ name: columnName, type: item.slice(space + 1), ...(isGenerated ? { isGenerated } : {}) });
         if (marked !== columnName) {
             primaryKey.push(columnName);
         }
