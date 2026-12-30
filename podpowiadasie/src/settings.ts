@@ -19,6 +19,13 @@ export function enabledModules(): CompletionModule[] {
     return isEnabled("join") ? [joinModule()] : [];
 }
 
+/** True if VS Code opens lists by itself while the user types SQL. */
+export function automaticLists(scope: vscode.ConfigurationScope): boolean {
+    const value = vscode.workspace.getConfiguration("editor", scope).get<unknown>("quickSuggestions");
+    const other = typeof value === "object" && value !== null ? (value as { other?: unknown }).other : value;
+    return other !== false && other !== "off" && other !== "inline";
+}
+
 /**
  * Turns the lists that open while typing in SQL files on or off, including those of other extensions. They are off
  * by default, see configurationDefaults in package.json. Returns true if they are on now.

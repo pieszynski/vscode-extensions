@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { suggest } from "./core/suggest.ts";
 import type { SchemaStore } from "./schemaStore.ts";
 import { enabledModules } from "./settings.ts";
+import { readTyped } from "./typing.ts";
 
 interface DocumentVersion {
     readonly document: vscode.TextDocument;
@@ -105,33 +106,15 @@ export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions
 
 /** The cursor position, if the user has just typed whitespace after ON, or the dot of `on b.`, in the active editor. */
 function positionAfterOn(event: vscode.TextDocumentChangeEvent): vscode.Position | undefined {
-    const { document, contentChanges, reason } = event;
-    const editor = vscode.window.activeTextEditor;
-    const [change] = contentChanges;
-    if (
-        document.languageId !== "sql" ||
-        document !== editor?.document ||
-        editor.selections.length !== 1 ||
-        !change ||
-        contentChanges.length !== 1 ||
-        change.rangeLength > 0 ||
-        // Undefined for typing, set for undo and redo.
-        reason !== undefined ||
-        // A dot, spaces, a tab, or a new line with its indentation.
-        !/^(\.|(\r?\n)?[ \t]*)$/.test(change.text)
-    ) {
+    const typed = readTyped(event);
+    // A dot, spaces, a tab, or a new line with its indentation.
+    if (!typed || !/^(\.|(\r?\n)?[ \t]*)$/.test(typed.text)) {
         return undefined;
     }
-    const offset = change.rangeOffset + change.text.length;
-    const position = document.positionAt(offset);
-    // VS Code reports the new cursor position after the change, so accept the old one too. Anywhere else, the
-    // change came from a formatter or another extension.
-    const cursor = editor.selection.active;
-    if (!cursor.isEqual(change.range.start) && !cursor.isEqual(position)) {
-        return undefined;
-    }
-    const before = document.getText(new vscode.Range(document.positionAt(Math.max(0, offset - 200)), position));
-    return /\bon\s+([^\s.]+\.)?$/i.test(before) ? position : undefined;
+    const { document } = event;
+    const start = document.positionAt(Math.max(0, document.offsetAt(typed.position) - 200));
+    const before = document.getText(new vscode.Range(start, typed.position));
+    return /\bon\s+([^\s.]+\.)?$/i.test(before) ? typed.position : undefined;
 }
 
 /** True if accepting the selected dropdown entry would write the start of our text. */

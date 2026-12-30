@@ -3,25 +3,48 @@ import { completeShorthand, readShorthand } from "./core/shorthand.ts";
 import type { ListEntry, Shorthand } from "./core/shorthand.ts";
 import { suggest } from "./core/suggest.ts";
 import type { SchemaStore } from "./schemaStore.ts";
-import { enabledModules, isEnabled, joinModule } from "./settings.ts";
+import { automaticLists, enabledModules, isEnabled, joinModule } from "./settings.ts";
+import { readTyped } from "./typing.ts";
 
 /** Fewer letters match too many tables, and are more likely the start of a keyword. */
 const MIN_LETTERS = 2;
 
 /** Puts our suggestions at the top of the suggestion list, and opens the list while the user types a shorthand. */
 export function registerListSuggestions(store: SchemaStore): vscode.Disposable {
-    /** The name or operation we have opened the list for. It is opened once, so that Escape keeps it closed. */
-    let opened: { readonly document: vscode.TextDocument; readonly start: number } | undefined;
+    /** Where the name or operation starts that the list was opened for. Only once, so that Escape keeps it closed. */
+    let opened: { readonly document: vscode.TextDocument; readonly start: vscode.Position } | undefined;
 
     function shorthandAt(
         document: vscode.TextDocument,
         position: vscode.Position,
     ): { shorthand: Shorthand; entries: ListEntry[] } | undefined {
+        store.use(document.uri.toString());
         const shorthand = isEnabled("shorthand")
             ? readShorthand(document.getText(), document.offsetAt(position))
             : undefined;
         const schema = shorthand && store.schemaFor(document.uri.toString(), shorthand.database);
         return schema && { shorthand, entries: completeShorthand(shorthand, schema, joinModule()) };
+    }
+
+    function onCharacter(document: vscode.TextDocument, position: vscode.Position): void {
+        const found = shorthandAt(document, position);
+        if (!found || found.entries.length === 0) {
+            // On another line, it is a list that the user has opened.
+            if (opened?.document === document && opened.start.line === position.line) {
+                void vscode.commands.executeCommand("hideSuggestWidget");
+            }
+            opened = undefined;
+            return;
+        }
+        const { tables, typed, operation } = found.shorthand;
+        // Each comma, dot and colon starts a new part, which gets a list of its own.
+        const part = operation ?? typed.at(-1) ?? "";
+        const start = position.translate(0, -part.length);
+        const isNew = opened?.document !== document || !opened.start.isEqual(start);
+        if (isNew && (tables.length > 0 || operation !== undefined || part.length >= MIN_LETTERS)) {
+            opened = { document, start };
+            void openList();
+        }
     }
 
     return vscode.Disposable.from(
@@ -42,40 +65,30 @@ export function registerListSuggestions(store: SchemaStore): vscode.Disposable {
             ",",
             ":",
         ),
-        vscode.workspace.onDidChangeTextDocument(({ document, contentChanges, reason }) => {
-            const editor = vscode.window.activeTextEditor;
-            const [change] = contentChanges;
-            if (
-                document.languageId !== "sql" ||
-                document !== editor?.document ||
-                editor.selections.length !== 1 ||
-                !change ||
-                contentChanges.length !== 1 ||
-                reason !== undefined ||
-                // One typed letter or comma, not a paste or an accepted suggestion.
-                change.rangeLength > 0 ||
-                change.text.length !== 1
-            ) {
-                return;
-            }
-            const found = shorthandAt(document, document.positionAt(change.rangeOffset + 1));
-            if (!found || found.entries.length === 0) {
-                if (opened?.document === document) {
-                    opened = undefined;
-                    void vscode.commands.executeCommand("hideSuggestWidget");
+        vscode.workspace.onDidChangeTextDocument((event) => {
+            const { document, contentChanges } = event;
+            const typed = readTyped(event);
+            if (typed?.text.length === 1 && typed.text !== "\n") {
+                // With automatic lists on, VS Code opens and closes the list by itself.
+                if (!automaticLists(document)) {
+                    onCharacter(document, typed.position);
                 }
                 return;
             }
-            const { tables, typed, typedStart, operation } = found.shorthand;
-            const start = operation === undefined ? typedStart : change.rangeOffset + 1 - operation.length;
-            const isNew = opened?.document !== document || opened.start !== start;
-            const isLongEnough = operation !== undefined || (typed.at(-1) ?? "").length >= MIN_LETTERS;
-            if (isNew && (tables.length > 0 || isLongEnough)) {
-                opened = { document, start };
-                void vscode.commands.executeCommand("editor.action.triggerSuggest");
+            // Once the name is deleted, replaced or taken from the list, the next one gets a list again.
+            const start = opened?.document === document ? opened.start : undefined;
+            if (start && contentChanges.some(({ range }) => range.start.isBeforeOrEqual(start))) {
+                opened = undefined;
             }
         }),
     );
+}
+
+/** Closes the open list first, for example one from before the first letter, because the second command needs that. */
+async function openList(): Promise<void> {
+    await vscode.commands.executeCommand("hideSuggestWidget");
+    // With "auto", VS Code closes the list when nothing matches, instead of showing the last entries or a message.
+    await vscode.commands.executeCommand("editor.action.triggerSuggest", { auto: true });
 }
 
 function shorthandItem(

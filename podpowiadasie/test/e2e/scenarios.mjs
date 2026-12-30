@@ -136,14 +136,21 @@ export const scenarios = {
     await clear(); await type("us"); await first(/^\*user/); await w.keyboard.press("Tab"); await first(/^\*select … from/); await type(":"); check("a colon after a table from the list", await all(/^\*select \*/, /^select top 30/, /^select count/, /^insert/, /^update/, /^delete/), await rows());
     await w.keyboard.press("Escape"); await sleep(300); await type("s"); await sleep(900); check("Escape keeps the kinds closed", !(await open()), await rows());
     for (const t of ["retry:", "user::", "user:x"]) { await clear(); await type(t, 60); await sleep(1000); check("no list after " + t, !(await open()), await rows()); }
-    await clear(); await type("us"); await first(/user/); await w.keyboard.press("Escape"); await sleep(300); await type("e"); await sleep(900); check("Escape keeps it closed", !(await open()), await rows());
+    await clear(); await type("us"); await first(/user/); await w.keyboard.press("Escape"); await sleep(300); await type("er"); await sleep(900); check("Escape keeps it closed", !(await open()), await rows());
+    await clear(); await type("us"); await first(/^\*user/); await w.keyboard.press("Backspace"); await w.keyboard.press("Backspace"); await type("ad"); check("a list for the next name", await first(/^\*address/), await rows());
+    await clear(); await type("user,address:s", 60); await w.keyboard.press("Backspace"); await type("i"); check("a list after correcting the operation", await first(/^\*insert\s/), await rows());
+    await clear(); await type("address:u", 60); await first(/^\*update\s/); await w.keyboard.press("Tab"); await sleep(500); await w.keyboard.press("Control+Space"); await sleep(1500); await type("s"); await sleep(900); check("a list opened by the user stays open", await open(), await rows());
+    await clear(); await w.keyboard.press("Control+Space"); await sleep(1500); await type("ad"); check("tables in a list that was already open", await first(/^\*address/), await rows());
+    await clear(); await type("user,[address]", 60); check("a query after typing the brackets", await first(/^\*select … join/), await rows());
     for (const t of ["select", "sh", "select * from us", "select a."]) { await clear(); await type(t, 90); await sleep(1100); console.log("list after", JSON.stringify(t), JSON.stringify(await rows(3))); }
     await clear(); await type("select * from us"); await sleep(1100); check("quiet elsewhere", !(await open()), await rows());
     await clear(); await typeLines("select 1\ngo\nuser,phone"); check("below other statements", await first(/^\*select … join/), await rows()); await w.keyboard.press("Enter"); await sleep(500); check("Enter works too", (await text()).endsWith("go\nselect *\nfrom [user] u\njoin phone p on u.id = p.userid"), await text());
     await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
     await clear(); await type("select * from [user] u join orders o on "); await sleep(600); await w.keyboard.press("Control+Space"); await first(/^\*u\.id = o\.created_by/); await w.keyboard.press("ArrowDown"); await sleep(600); await w.keyboard.press("Tab"); await sleep(400); check("the second condition from the list", (await text()).endsWith("on u.id = o.updated_by"), await text());
     const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
-    check("the command turns automatic lists on", await toggle()); check("and off again", !(await toggle()));
+    check("the command turns automatic lists on", await toggle());
+    await clear(); await type("ins"); await sleep(1300); check("we don't close automatic lists", await open(), await rows());
+    check("and off again", !(await toggle()));
   },
   // Needs no connection.
   async insert({ state, focus, clear, type, typeLines, w, check, sleep, until, shot, settings, save }) {
