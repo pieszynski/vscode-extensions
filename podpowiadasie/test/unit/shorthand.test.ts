@@ -151,6 +151,13 @@ describe("queries", () => {
     });
 });
 
+test("aliases of names with unusual letters", () => {
+    const schema = database([table("Satış_İade", "id* int"), table("İl", "id* int"), table("𠮷野", "id* int")]);
+    assert.deepEqual(queries("Satış_İade", schema), ["select *\nfrom Satış_İade si"]);
+    assert.deepEqual(queries("[𠮷野]", schema), ["select *\nfrom [𠮷野] t"]);
+    assert.deepEqual(labels("i", schema), ["İl"]);
+});
+
 describe("operations after a colon", () => {
     const kinds = (sql: string, schema = withoutAddressKey) =>
         entries(sql, schema).map(({ label, detail }) => `${label} | ${detail}`);

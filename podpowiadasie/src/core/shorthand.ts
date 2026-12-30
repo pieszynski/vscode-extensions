@@ -284,8 +284,9 @@ function addAliases(tables: readonly Table[], nameOf: (table: Table, i: number) 
     });
 }
 
-/** `order_line` and `OrderLine` give "ol". */
+/** `order_line` and `OrderLine` give "ol". Never needs brackets for its letters, or addAliases would not end. */
 function initials(name: string): string {
     const words = name.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ").match(/\p{L}[\p{L}\p{Nd}]*/gu) ?? [];
-    return words.map((word) => [...word][0]?.toLowerCase()).join("") || "t";
+    const letters = words.map((word) => [...word.toLowerCase()][0]).join("");
+    return isRegularIdentifier(letters) ? letters : "t";
 }
