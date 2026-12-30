@@ -38,17 +38,18 @@ export function registerInlineSuggestions(store: SchemaStore): InlineSuggestions
                     store.use(document.uri.toString());
                     const texts = suggestAt(document, position);
                     // The dropdown can also open after the typing. VS Code then hides ghost text that doesn't
-                    // continue the selected entry. Close it only once, so that Ctrl+Space can open it again.
+                    // continue the selected entry. Look only at the first one, because the user picks the next.
                     const selected = context.selectedCompletionInfo;
                     if (
                         selected &&
-                        texts[0] !== undefined &&
+                        texts.length > 0 &&
                         justTyped?.document === document &&
-                        justTyped.version === document.version &&
-                        !continuesEntry(document, position, texts[0], selected)
+                        justTyped.version === document.version
                     ) {
                         justTyped = undefined;
-                        void showInsteadOfDropdown(document);
+                        if (!texts.some((text) => continuesEntry(document, position, text, selected))) {
+                            void showInsteadOfDropdown(document);
+                        }
                     }
                     const range = new vscode.Range(position, position);
                     return texts.map((text) => new vscode.InlineCompletionItem(text, range));

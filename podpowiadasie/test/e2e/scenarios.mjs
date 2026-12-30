@@ -141,6 +141,7 @@ export const scenarios = {
     await clear(); await type("select * from us"); await sleep(1100); check("quiet elsewhere", !(await open()), await rows());
     await clear(); await typeLines("select 1\ngo\nuser,phone"); check("below other statements", await first(/^\*select … join/), await rows()); await w.keyboard.press("Enter"); await sleep(500); check("Enter works too", (await text()).endsWith("go\nselect *\nfrom [user] u\njoin phone p on u.id = p.userid"), await text());
     await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
+    await clear(); await type("select * from [user] u join orders o on "); await sleep(600); await w.keyboard.press("Control+Space"); await first(/^\*u\.id = o\.created_by/); await w.keyboard.press("ArrowDown"); await sleep(600); await w.keyboard.press("Tab"); await sleep(400); check("the second condition from the list", (await text()).endsWith("on u.id = o.updated_by"), await text());
     const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
     check("the command turns automatic lists on", await toggle()); check("and off again", !(await toggle()));
   },
