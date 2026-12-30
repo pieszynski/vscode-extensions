@@ -48,6 +48,13 @@ Suggestions must be fast, come from the connected database and work without AI.
 | Q19 | Can we turn off mssql's suggestions? | Not on their own, because VS Code can't tell extensions apart here. Instead, lists don't open while typing in SQL files. `Ctrl+Space` still opens them, and a command brings them back. This is a default in our `package.json`, so the user's own settings win. |
 | Q20 | How can a user write a whole query quickly? | Type table names on a line of its own: `user,address`. No keyword such as `:join`, because the comma is enough and no T-SQL statement starts like that. Table names in the list make it easy to discover. |
 | Q21 | Does it have to work alongside GitHub Copilot? | No, it is for people who don't use Copilot. |
+| Q22 | How does the user pick something other than a plain `select`? | With a colon after the tables, `user,address:`, which lists operations. Letters after it filter the list, so `:s` shows only selects. Without a colon nothing changes. |
+| Q23 | Which table does an operation change? | The first one. |
+| Q24 | Where does `merge` take its rows from? | Usually from another table, so the second table is the source. |
+| Q25 | Does `merge` compare the primary key even if it is an identity? | Yes, and the list has an entry for each other way to match, so the user can pick. |
+| Q26 | Can `insert` take its rows from another table? | Yes, `address,user:i` inserts into `address` from `user`. |
+| Q27 | How does the user pick a kind of `select`? | `:s` lists them all, with 30 rows for `top`. `:s58` gives `top 58`, and `:sc` gives `count(*)`. |
+| Q28 | How does the user keep track of the columns in a long `insert`? | Grey text names the column of the value at the cursor, empty or not. It can't be accepted, because the name is never the value. |
 
 ## 4. Scope
 
@@ -136,7 +143,124 @@ join address a on u.id = a.userid
 - Aliases are the initials of the name, such as `ol` for `order_line`. A number is added to repeated ones and reserved words.
 - `*` is selected, so the user can type the columns straight away.
 
-### 5.5 Status bar
+#### Operations after a colon
+
+Tables go on the left of the colon, the operation on the right. `▮` marks where the user types next.
+
+| Typed | Tables | Entries |
+|---|---|---|
+| `user,address:` | 1 or more | All operations that fit the number of tables, in the order of this table |
+| `user,address:s` | 1 or more | `select *`, `select top 30`, `select count(*)` |
+| `user,address:s58` | 1 or more | `select top 58` |
+| `user,address:sc` | 1 or more | `select count(*)` |
+| `address:i` | 1 | `insert` with `values` |
+| `address,user:i` | 2 | `insert` into `address` from `user` |
+| `address,user:u` | 1 or more | `update` of `address` |
+| `address,user:d` | 1 or more | `delete` from `address` |
+| `user,user_import:m` | 2 | `merge` into `user` from `user_import` |
+
+**Rules**
+
+- Letters match the start of the operation's name or the first letters of its words, whatever the case: `s` and `sc` both find `select count(*)`. Digits after `s` are the number of rows for `top`, 30 without them.
+- If the tables can be joined in several ways, the list shows every operation for the best one, then for the others.
+- The first table is the one that changes. The other tables are joined as in a `select`.
+- `set` and `where` are left empty. If the user runs an unfinished `update` or `delete`, it is a syntax error and changes nothing.
+- `merge` doesn't use foreign keys, because they connect related rows, not the same row. It compares the primary key of the first table with columns of the same name in the second. An identity key is compared too.
+- `merge` has one entry for each way to match, in this order: primary key, each unique index whose columns are all in the second table, and an empty condition for the user to fill in. Filtered and disabled indexes don't count.
+- `merge` writes only columns that both tables have, by the same names as `insert` below. It never updates the primary key or the columns it matches on, and leaves out `when matched` if nothing else is left.
+- `insert` from another table fills in what it can and leaves the rest empty:
+  - If the tables are related, the columns of the join condition, and columns with the same specific name. Generic names such as `id` or `name` don't count, as in section 5.1, because `address.id` isn't `user.id`.
+  - If they aren't related, as with an import table, all columns with the same name.
+  - Names are compared without case and underscores.
+- `merge` never deletes rows. The user can add `when not matched by source`.
+- Columns that can't be written, such as identity, computed and `rowversion` columns, are left out of `insert` and `merge`. A table with nothing else gets `insert into ... default values`.
+
+**Not an operation**
+
+- `retry:` is a `GOTO` label. We react only if every name on the left is a known table.
+- `geography::Point`, because of the double colon.
+- `:r` and `:setvar` are SQLCMD commands. They have no table before the colon.
+
+**Expected text**
+
+`user_import(id, name)` has the same columns as `user(id PK, name)`. No column is an identity.
+
+`address:u`
+
+```sql
+update address
+set ▮
+where ▮
+```
+
+`address,user:u`
+
+```sql
+update a
+set ▮
+from address a
+join [user] u on a.userid = u.id
+where ▮
+```
+
+`address:d`
+
+```sql
+delete from address
+where ▮
+```
+
+`address,user:d`
+
+```sql
+delete a
+from address a
+join [user] u on a.userid = u.id
+where ▮
+```
+
+`address:i`
+
+```sql
+insert into address (id, userid, street)
+values (▮)
+```
+
+`address,user:i`
+
+```sql
+insert into address (id, userid, street)
+select ▮, u.id, ▮
+from [user] u
+```
+
+`user,user_import:m`, first entry
+
+```sql
+merge into [user] as u
+using user_import as ui on u.id = ui.id
+when matched then
+    update set name = ui.name
+when not matched then
+    insert (id, name) values (ui.id, ui.name);
+```
+
+### 5.5 Column names in INSERT
+
+```sql
+insert into [user] (id, name)
+values (5, ▮name)
+```
+
+With many columns it is easy to lose track of the order, so grey text names the column that the value at the cursor goes into.
+
+- It is a hint and not a suggestion. `Tab` must not write the name, and it moves to the next blank of our own `insert`.
+- At an empty value it is right after the cursor. Otherwise it follows the whole value, e.g. `isnull(@a, 0) name`, or its part on the line of the cursor.
+- Only the value at the cursor has one.
+- For `values` with any number of rows, and for the columns of a `select`. Also in `merge`.
+- Only if the SQL has a column list. The names come from there, so it works without a connection.
+
+### 5.6 Status bar
 
 Keep the text short, such as `podpowiadasie: allow access`. Explanations go into the tooltip.
 
@@ -151,7 +275,7 @@ Shown only while a `.sql` file is active. Until access is approved, mssql doesn'
 | Ready: only a tick and the name, with the database and its number of tables in the tooltip | Refresh the schema |
 | Error, or mssql is too old | Show the details |
 
-### 5.6 Commands and settings
+### 5.7 Commands and settings
 
 | Type | Name | Default | Purpose |
 |---|---|---|---|
@@ -162,6 +286,7 @@ Shown only while a `.sql` file is active. Until access is approved, mssql doesn'
 | Setting | `podpowiadasie.join.enabled` | `true` | Turn join suggestions on or off |
 | Setting | `podpowiadasie.join.nameMatching` | `true` | Allow name matches when there is no foreign key |
 | Setting | `podpowiadasie.shorthand.enabled` | `true` | Turn queries from table names on or off |
+| Setting | `podpowiadasie.insert.enabled` | `true` | Turn column names in `INSERT` on or off |
 | Setting | `podpowiadasie.schemaCheckInterval` | `5` | Minutes between light checks, `0` turns them off |
 
 Each later completion gets its own group of settings, like `podpowiadasie.join.*`.
@@ -186,12 +311,13 @@ Checked against the `vscode-mssql` source on 2026-12-29:
 | Part | Job | Used by |
 |---|---|---|
 | Connection | Access approval, connecting and change events | Shared |
-| Schema cache | Tables, columns, types, primary and foreign keys, kept in memory per connection and database | Shared |
+| Schema cache | Tables, columns, types, which columns can't be written, primary, unique and foreign keys, kept in memory per connection and database | Shared |
 | SQL context | Small tolerant tokenizer that reports the current statement, the clause the cursor is in, and the tables and aliases in scope | Shared |
 | Inline provider | The only one registered for the `sql` language. Asks each completion module for candidates, then ranks and shows them. | Shared |
 | List provider | Puts our entries at the top of the suggestion list, and opens it for queries from table names | Shared |
 | Join completion | Finds join conditions when the cursor is after `ON` | Join only |
-| Shorthand | Recognises table names on a line of their own and writes the query. Uses the join completion for the conditions. | Queries from table names only |
+| Shorthand | Recognises table names on a line of their own and lists tables and statements. Uses the join completion for the conditions. `statements.ts` writes the SQL. | Queries from table names only |
+| Insert hint | Finds the column of the value at the cursor and shows its name | Column names in `INSERT` only |
 
 A completion module takes the SQL context and the schema, and returns ranked candidates. It has no VS Code or database dependency, so it is easy to test. Adding a completion means adding a module and its settings, with small additions to the shared parts if it needs more information.
 
@@ -232,6 +358,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | `from address a join orders o on ` | Nothing |
 | `-- join address b on ` | Nothing, it is a comment |
 | `user,address` on a line of its own | The query in section 5.4 |
+| `user,address:s58` on a line of its own | The same query with `select top 58 *` |
 | `user,orders` on a line of its own | One query for `created_by` and one for `updated_by` |
 | `use sales`, `go`, then any of these, connected to another database | The suggestion from `sales` |
 | Any of these when not connected | Nothing, status bar shows "not connected" |
@@ -247,7 +374,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 | Microsoft adds the same feature. Its AI version is in private preview and off by default. | Stay fast, predictable and free of AI |
 | The mssql API changes | Keep all mssql calls in one part of the code |
 | Name matching suggests a wrong join | Strict rules, ranked below foreign keys, can be turned off |
-| The light check misses a schema change | Tested with 20 kinds of change on SQL Server 2019, including renamed columns. Not tested on other versions or Azure SQL. Manual refresh is the fallback. |
+| The light check misses a schema change | Tested with 24 kinds of change on SQL Server 2019, including renamed columns. Not tested on other versions or Azure SQL. Manual refresh is the fallback. |
 
 ## 9. Testing
 
@@ -275,7 +402,7 @@ Tables: `user(id PK)`, `address(id PK, userid)`, `orders(id PK, created_by, upda
 3. **Integration (done 2026-12-29):** schema cache, change checks, status bar, commands and settings.
    - Tested end to end in VS Code: approval, cancelling and revoking it, suggestions, `Tab`, cycling, several files, switching databases, `use` in the script, settings, schema changes, errors and leftover connections.
    - Not tested yet: the "connection not saved" state in the real editor, the Polish texts on screen, and Windows.
-4. **Queries from table names (built 2026-12-30):** kept after a first try. Next: use it on real databases, then decide on left joins, maybe as `user,address?`.
+4. **Queries from table names (built 2026-12-30):** kept after a first try. Next: use it on real databases, then decide on left joins, maybe as `user,address?`. Operations after a colon are specified in section 5.4, and built.
 5. **Release (on hold):** README, icon, English and Polish texts, and a publish workflow like the one for `uzywasie`. That workflow publishes on every push to `main` that touches the extension's folder, so add it last. No Marketplace extension used the name `podpowiadasie` on 2026-12-29. Check again before publishing.
 
 ## 11. Roadmap

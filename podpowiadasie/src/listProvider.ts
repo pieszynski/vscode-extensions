@@ -10,8 +10,8 @@ const MIN_LETTERS = 2;
 
 /** Puts our suggestions at the top of the suggestion list, and opens the list while the user types a shorthand. */
 export function registerListSuggestions(store: SchemaStore): vscode.Disposable {
-    /** The name we have opened the list for. It is opened once, so that Escape keeps it closed. */
-    let opened: { readonly document: vscode.TextDocument; readonly nameStart: number } | undefined;
+    /** The name or operation we have opened the list for. It is opened once, so that Escape keeps it closed. */
+    let opened: { readonly document: vscode.TextDocument; readonly start: number } | undefined;
 
     function shorthandAt(
         document: vscode.TextDocument,
@@ -40,6 +40,7 @@ export function registerListSuggestions(store: SchemaStore): vscode.Disposable {
             },
             ".",
             ",",
+            ":",
         ),
         vscode.workspace.onDidChangeTextDocument(({ document, contentChanges, reason }) => {
             const editor = vscode.window.activeTextEditor;
@@ -65,10 +66,12 @@ export function registerListSuggestions(store: SchemaStore): vscode.Disposable {
                 }
                 return;
             }
-            const { tables, typed, typedStart } = found.shorthand;
-            const isNew = opened?.document !== document || opened.nameStart !== typedStart;
-            if (isNew && (tables.length > 0 || (typed.at(-1) ?? "").length >= MIN_LETTERS)) {
-                opened = { document, nameStart: typedStart };
+            const { tables, typed, typedStart, operation } = found.shorthand;
+            const start = operation === undefined ? typedStart : change.rangeOffset + 1 - operation.length;
+            const isNew = opened?.document !== document || opened.start !== start;
+            const isLongEnough = operation !== undefined || (typed.at(-1) ?? "").length >= MIN_LETTERS;
+            if (isNew && (tables.length > 0 || isLongEnough)) {
+                opened = { document, start };
                 void vscode.commands.executeCommand("editor.action.triggerSuggest");
             }
         }),

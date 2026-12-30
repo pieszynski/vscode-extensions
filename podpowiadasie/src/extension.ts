@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { getSqlContext } from "./core/sqlContext.ts";
 import { registerInlineSuggestions } from "./inlineProvider.ts";
+import { registerInsertHint } from "./insertHint.ts";
 import { registerListSuggestions } from "./listProvider.ts";
 import { Mssql } from "./mssql.ts";
 import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "./schemaLoader.ts";
@@ -64,6 +65,7 @@ export function activate(context: vscode.ExtensionContext): void {
         log,
         suggestions,
         registerListSuggestions(store),
+        registerInsertHint(),
         mssql.onDidChange(follow),
         // mssql is silent when the new editor has the same connection as the old one.
         vscode.window.onDidChangeActiveTextEditor(follow),

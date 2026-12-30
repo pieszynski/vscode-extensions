@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { createJoinCompletion } from "../../src/core/joinCompletion.ts";
 import { createSchemaIndex } from "../../src/core/schemaIndex.ts";
+import { completeShorthand, readShorthand } from "../../src/core/shorthand.ts";
 import { suggest } from "../../src/core/suggest.ts";
 import type { DatabaseSchema, ForeignKey, Table } from "../../src/core/types.ts";
 import { canOpenDatabase, loadSchema, readSchemaFingerprint } from "../../src/schemaLoader.ts";
@@ -101,6 +102,86 @@ describe("tables of test/schema.sql", () => {
         ]);
         assert.deepEqual(complete("select * from [user] join [my sales].[invoice item] i on "), ["[user].id = i.[user id]"]);
     });
+
+    describe("statements after a colon", () => {
+        let session: Session;
+        const write = (shorthand: string, from = schema, which = 0): string => {
+            const found = readShorthand(shorthand, shorthand.length);
+            assert.ok(found, shorthand);
+            const [entry] = completeShorthand(found, createSchemaIndex(from), createJoinCompletion({ nameMatching: true })).slice(which);
+            assert.ok(entry, shorthand);
+            return entry.text;
+        };
+        /** Runs the statement with the blanks filled in, and returns the result of the query after it. */
+        const run = async (shorthand: string, values: readonly string[], query: string): Promise<string[]> => {
+            let i = 0;
+            const sql = write(shorthand).replaceAll("…", () => values[i++] ?? "…");
+            assert.equal(i, values.length, sql);
+            await session.run(sql);
+            return (await session.run(query)).map((row) => row.join(" "));
+        };
+
+        before(async () => {
+            session = await connect(EXAMPLES);
+        });
+
+        after(() => session?.close());
+
+        test("insert, update and delete work once they are filled in", async () => {
+            assert.deepEqual(await run("user:i", ["1, 'a'), (2, 'b'"], "select * from [user]"), ["1 a", "2 b"]);
+            assert.deepEqual(
+                await run("address,user:i", ["u.id * 10", "u.name"], "select * from address"),
+                ["10 1 a", "20 2 b"],
+            );
+            assert.deepEqual(await run("user:u", ["name = 'c'", "id = 1"], "select name from [user]"), ["c", "b"]);
+            assert.deepEqual(
+                await run("address,user:u", ["street = u.name", "u.id = 1"], "select street from address"),
+                ["c", "b"],
+            );
+            assert.deepEqual(await run("address,user:d", ["u.name = 'c'"], "select id from address"), ["20"]);
+            assert.deepEqual(await run("address:d", ["id = 20"], "select id from address"), []);
+        });
+
+        test("merge adds new rows and updates the others, by each key", async () => {
+            await session.run(`create table person (id int identity primary key, email varchar(20) not null unique, name varchar(20));
+                create table person_import (id int, email varchar(20), name varchar(20));
+                insert into person values ('a@x', 'old a'), ('b@x', 'old b');
+                insert into person_import values (1, 'a@x', 'new a'), (7, 'c@x', 'new c'), (8, 'b@x', 'new b')`);
+            const now = await loadSchema(session.run);
+            const people = async (): Promise<string[]> =>
+                (await session.run("select id, email, name from person order by id")).map((row) => row.join(" "));
+
+            const byEmail = write("person,person_import:m", now, 1);
+            assert.match(byEmail, /on p\.email = pi\.email\n/);
+            await session.run(byEmail);
+            assert.deepEqual(await people(), ["1 a@x new a", "2 b@x new b", "3 c@x new c"]);
+
+            await session.run("update person_import set name = 'by id' where id = 1; delete from person_import where id > 1");
+            await session.run(write("person,person_import:m", now));
+            assert.deepEqual(await people(), ["1 a@x by id", "2 b@x new b", "3 c@x new c"]);
+
+            const byHand = write("person,person_import:m", now, 2);
+            await assert.rejects(session.run(byHand.replace("…", "")), /syntax/i);
+            await session.run("update person_import set name = 'by hand'");
+            await session.run(byHand.replace("…", "p.email = pi.email"));
+            assert.deepEqual(await people(), ["1 a@x by hand", "2 b@x new b", "3 c@x new c"]);
+            await session.run("drop table person, person_import");
+        });
+
+        test("an unfinished update or delete is rejected and changes nothing", async () => {
+            await session.run("delete from address; delete from [user]; insert into [user] values (1, 'a'); insert into address values (1, 1, 's')");
+            for (const shorthand of ["user:u", "address:d", "address,user:u", "address,user:d"]) {
+                for (const after of ["", "\ngo_on", "\nselect 1", ";\nselect 1"]) {
+                    // Without SET, and with it but without WHERE.
+                    for (const set of ["", shorthand.startsWith("user") ? "name = 'x'" : "street = 'x'"]) {
+                        const sql = write(shorthand).replace(/set …/, `set ${set}`).replaceAll("…", "") + after;
+                        await assert.rejects(session.run(sql), /syntax|where a condition is expected/i, sql);
+                    }
+                }
+            }
+            assert.deepEqual(await session.run("select u.name, a.street from [user] u join address a on a.userid = u.id"), [["a", "s"]]);
+        });
+    });
 });
 
 describe("columns, keys and names", () => {
@@ -142,6 +223,15 @@ describe("columns, keys and names", () => {
             create table child (id int primary key, pb int, pa int, off_id int, untrusted_id int,
                 constraint fk_order foreign key (pa, pb) references parent(a, b));
             create table no_key (id int not null unique);
+            create table filled_in (id int identity primary key, a int not null, b as a + 1, c as a + 2 persisted not null,
+                v rowversion, d int default 1, valid_from datetime2 generated always as row start not null,
+                valid_to datetime2 generated always as row end not null, period for system_time (valid_from, valid_to));
+            create table keys (id int primary key, a int not null, b int not null, c int, d int, e int constraint uq_e unique,
+                index ix_filtered unique (d) where d is not null);
+            create unique index ix_ba on keys (b desc, a) include (c);
+            create unique index ix_disabled on keys (c);
+            alter index ix_disabled on keys disable;
+            create index ix_plain on keys (a);
             create table heap_key (id int not null primary key nonclustered);
             -- Its first 40 column ids are gone.
             create table shrunk (${Array.from({ length: 45 }, (_, i) => `c${i + 1} int`).join(", ")});
@@ -174,6 +264,19 @@ describe("columns, keys and names", () => {
             "c8 geography", "c9 geometry", "c10 timestamp", "c11 xml", "c12 numeric", "c13 datetime2",
             "c14 uniqueidentifier", "c15 sql_variant", "c16 int", "c17 float", "c18 real",
         ]);
+    });
+
+    test("loads the other unique keys in key order", () => {
+        assert.deepEqual([...(findTable(schema, "keys").uniqueKeys ?? [])].sort(), [["b", "a"], ["e"]]);
+        assert.deepEqual(findTable(schema, "no_key").uniqueKeys, [["id"]]);
+        assert.equal(findTable(schema, "parent").uniqueKeys, undefined);
+    });
+
+    test("knows which columns can't be written", () => {
+        const writable = (name: string): string[] =>
+            findTable(schema, name).columns.filter((column) => !column.isGenerated).map((column) => column.name);
+        assert.deepEqual(writable("filled_in"), ["a", "d"]);
+        assert.deepEqual(writable("parent"), ["x", "b", "c", "a", "last"]);
     });
 
     test("keeps table order for columns and key order for primary keys", () => {
@@ -342,6 +445,10 @@ describe("fingerprint", () => {
             "alter table other.extra2 drop constraint fk_extra2; alter table other.extra2 add constraint fk_extra2 foreign key (code) references a(id)",
         ],
         ["drop a foreign key", "alter table other.extra2 drop constraint fk_extra2"],
+        ["add a unique constraint", "alter table other.extra2 add constraint uq_extra unique (code)"],
+        ["drop a unique constraint", "alter table other.extra2 drop constraint uq_extra"],
+        ["add a unique index", "create unique index ix_extra on other.extra2 (code)"],
+        ["drop a unique index", "drop index ix_extra on other.extra2"],
         ["drop a table", "drop table other.extra2"],
         ["replace a table", "drop table b; create table b (id int primary key, x int)"],
     ];

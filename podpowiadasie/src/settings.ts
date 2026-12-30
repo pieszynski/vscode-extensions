@@ -1,15 +1,16 @@
 import * as vscode from "vscode";
 import { createJoinCompletion } from "./core/joinCompletion.ts";
+import type { JoinCompletion } from "./core/joinCompletion.ts";
 import type { CompletionModule } from "./core/types.ts";
 
 // Settings are read every time, so that changes apply immediately.
 
-export function isEnabled(feature: "join" | "shorthand"): boolean {
+export function isEnabled(feature: "insert" | "join" | "shorthand"): boolean {
     const settings = vscode.workspace.getConfiguration("podpowiadasie");
     return settings.get("enabled", true) && settings.get(`${feature}.enabled`, true);
 }
 
-export function joinModule(): CompletionModule {
+export function joinModule(): JoinCompletion {
     const nameMatching = vscode.workspace.getConfiguration("podpowiadasie").get("join.nameMatching", true);
     return createJoinCompletion({ nameMatching });
 }

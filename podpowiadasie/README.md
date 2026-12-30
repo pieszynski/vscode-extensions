@@ -31,6 +31,35 @@ join address a on u.id = a.userid
 
 You can also type the names without using the list. It works with one table or several, in any order. If two tables can be joined in several ways, the list has an entry for each.
 
+Add a colon to choose another statement. Letters after it narrow down the list:
+
+| Type | To get |
+|---|---|
+| `user,address:` | A list of all statements |
+| `user,address:s` | `select *`, `select top 30` or `select count(*)` |
+| `user,address:s58` | `select top 58 *` |
+| `user,address:sc` | `select count(*)` |
+| `address:i` | `insert into address (...) values (...)` |
+| `address,user:i` | `insert into address (...) select ... from [user]` |
+| `address:u`, `address,user:u` | `update` of `address` |
+| `address:d`, `address,user:d` | `delete` from `address` |
+| `user,user_import:m` | `merge` into `user` from `user_import` |
+
+The first table is the one that changes. `set` and `where` are left empty, so an unfinished `update` or `delete` is a syntax error and changes nothing.
+
+For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted.
+
+## Column names in INSERT
+
+Grey text shows which column the value at the cursor goes into:
+
+```sql
+insert into [user] (id, name)
+values (5, ▮name)
+```
+
+Click on a value you have already written, and the name appears after it. It is only a hint, so `Tab` doesn't write it. It works for `values` and `select`, needs the column list in the SQL, and doesn't need a connection.
+
 ## Where suggestions come from
 
 From the foreign keys in your database. If two tables have none, matching column names are used. No AI is involved, and nothing about your database is written to disk.
@@ -51,6 +80,7 @@ The status bar then shows `podpowiadasie` with a tick. Hover over it to see whic
 * `podpowiadasie.join.enabled` - turns join suggestions on or off
 * `podpowiadasie.join.nameMatching` - uses column names when there is no foreign key
 * `podpowiadasie.shorthand.enabled` - turns queries from table names on or off
+* `podpowiadasie.insert.enabled` - turns column names in `INSERT` on or off
 * `podpowiadasie.schemaCheckInterval` - minutes between checks for schema changes, `0` turns them off
 
 ## Offline installation

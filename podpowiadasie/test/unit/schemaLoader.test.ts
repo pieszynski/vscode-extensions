@@ -9,13 +9,17 @@ interface Results {
     readonly user?: Rows;
     readonly tables?: Rows;
     readonly foreignKeys?: Rows;
+    readonly uniqueKeys?: Rows;
 }
 
-/** Answers each of the three load queries by the view it reads from. */
-function fakeRun({ user = [["dbo"]], tables = [], foreignKeys = [] }: Results): RunQuery {
+/** Answers each of the four load queries by the view it reads from. */
+function fakeRun({ user = [["dbo"]], tables = [], foreignKeys = [], uniqueKeys = [] }: Results): RunQuery {
     return async (sql) => {
         if (sql.includes("from sys.foreign_keys")) {
             return foreignKeys;
+        }
+        if (sql.includes("from sys.indexes")) {
+            return uniqueKeys;
         }
         return sql.includes("from sys.tables") ? tables : user;
     };
@@ -72,6 +76,29 @@ test("joins the rows of a wide table and sorts its primary key", async () => {
     assert.equal(tables.length, 1);
     assert.deepEqual(tables[0]?.columns.map((column) => column.name), ["a", "b", "c"]);
     assert.deepEqual(tables[0]?.primaryKey, ["c", "a"]);
+});
+
+test("adds unique keys to their tables", async () => {
+    const { tables } = await loadSchema(
+        fakeRun({
+            tables: [orders, user],
+            uniqueKeys: [
+                ["1", '[{"n":"user_id"},{"n":"id"}]'],
+                ["1", '[{"n":"user_id"}]'],
+                // A column the user can't see, and a table that isn't loaded.
+                ["2", '[{"n":"id"},{}]'],
+                ["3", '[{"n":"id"}]'],
+            ],
+        }),
+    );
+    assert.deepEqual(tables.map(({ uniqueKeys }) => uniqueKeys), [[["user_id", "id"], ["user_id"]], undefined]);
+});
+
+test("marks columns that can't be written", async () => {
+    const { tables } = await loadSchema(
+        fakeRun({ tables: [["1", "dbo", "t", '[{"n":"id","t":"int","k":1,"g":1},{"n":"a","t":"int"}]']] }),
+    );
+    assert.deepEqual(tables[0]?.columns, [{ name: "id", type: "int", isGenerated: true }, { name: "a", type: "int" }]);
 });
 
 test("skips a row without columns, but not the rest of the table", async () => {

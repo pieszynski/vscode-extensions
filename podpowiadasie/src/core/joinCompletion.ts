@@ -6,15 +6,26 @@ export interface JoinOptions {
     readonly nameMatching: boolean;
 }
 
+/** One way to join two tables. */
+export interface JoinCondition {
+    /** With the left table's side first: `a.id = b.userid`. */
+    readonly text: string;
+    /** The same as column names, left table first. */
+    readonly pairs: readonly (readonly [left: string, right: string])[];
+}
+
+export interface JoinCompletion extends CompletionModule {
+    /** The conditions between any of the left tables and the right one, best first. */
+    findConditions(left: readonly TableRef[], right: TableRef, schema: SchemaIndex): JoinCondition[];
+}
+
 /** A table on one side of the JOIN, found in the schema. */
 interface JoinSide {
     readonly refText: string;
     readonly table: Table;
 }
 
-interface Candidate {
-    /** With the left table's side first: `a.id = b.userid`. */
-    readonly text: string;
+interface Candidate extends JoinCondition {
     /** With the right table's side first: `b.userid = a.id`. */
     readonly flippedText: string;
     /** Where the foreign key or matched columns are in their table, used for ranking. */
@@ -39,7 +50,12 @@ const TYPE_FAMILIES = new Map([
     ...["binary", "varbinary"].map((type) => [type, "binary"] as const),
 ]);
 
-export function createJoinCompletion(options: JoinOptions): CompletionModule {
+/** Expects a name from normalizeName. */
+export function isGenericName(name: string): boolean {
+    return GENERIC_NAMES.has(name);
+}
+
+export function createJoinCompletion(options: JoinOptions): JoinCompletion {
     return {
         id: "join",
         complete(context, schema) {
@@ -47,32 +63,47 @@ export function createJoinCompletion(options: JoinOptions): CompletionModule {
                 return [];
             }
             const and = context.keyword === context.keyword.toUpperCase() ? " AND " : " and ";
-            // The most recently written tables come first.
-            const leftSides = findSides(context.left, schema).reverse();
-            const rightSides = findSides(context.right, schema).reverse();
-
-            const byForeignKey: Candidate[] = [];
-            const byName: Candidate[] = [];
-            for (const left of leftSides) {
-                for (const right of rightSides) {
-                    if (haveSameRef(left, right)) {
-                        continue;
-                    }
-                    const keys = schema.foreignKeysBetween(left.table, right.table);
-                    if (keys.length > 0) {
-                        byForeignKey.push(...rank(foreignKeyCandidates(left, right, keys, and)));
-                    } else if (options.nameMatching) {
-                        byName.push(...rank(nameCandidates(left, right, and)));
-                    }
-                }
-            }
-            const candidates = [...byForeignKey, ...byName];
+            const candidates = findCandidates(context.left, context.right, schema, options, and);
             const texts = candidates.map((candidate) => candidate.text);
             // The flipped texts are only for users who start with the right table, as in `on b.`.
             const flippedTexts = context.typed === "" ? [] : candidates.map((candidate) => candidate.flippedText);
             return [...new Set([...texts, ...flippedTexts])];
         },
+        findConditions(left, right, schema) {
+            const candidates = findCandidates(left, [right], schema, options, " and ");
+            return [...new Map(candidates.map((candidate) => [candidate.text, candidate])).values()];
+        },
     };
+}
+
+/** Best first. */
+function findCandidates(
+    leftRefs: readonly TableRef[],
+    rightRefs: readonly TableRef[],
+    schema: SchemaIndex,
+    options: JoinOptions,
+    and: string,
+): Candidate[] {
+    // The most recently written tables come first.
+    const leftSides = findSides(leftRefs, schema).reverse();
+    const rightSides = findSides(rightRefs, schema).reverse();
+
+    const byForeignKey: Candidate[] = [];
+    const byName: Candidate[] = [];
+    for (const left of leftSides) {
+        for (const right of rightSides) {
+            if (haveSameRef(left, right)) {
+                continue;
+            }
+            const keys = schema.foreignKeysBetween(left.table, right.table);
+            if (keys.length > 0) {
+                byForeignKey.push(...rank(foreignKeyCandidates(left, right, keys, and)));
+            } else if (options.nameMatching) {
+                byName.push(...rank(nameCandidates(left, right, and)));
+            }
+        }
+    }
+    return [...byForeignKey, ...byName];
 }
 
 /** Finds the tables in the schema and leaves out those we can't look up. */
@@ -185,12 +216,14 @@ function conditionTexts(
     right: JoinSide,
     rightColumns: readonly string[],
     and: string,
-): Pick<Candidate, "text" | "flippedText"> {
+): Pick<Candidate, "text" | "flippedText" | "pairs"> {
     const columnText = (side: JoinSide, name: string) => `${side.refText}.${quoteIdentifier(name)}`;
-    const pairs = leftColumns.map((name, i) => [columnText(left, name), columnText(right, rightColumns[i] ?? "")]);
+    const pairs = leftColumns.map((name, i) => [name, rightColumns[i] ?? ""] as const);
+    const texts = pairs.map(([leftName, rightName]) => [columnText(left, leftName), columnText(right, rightName)]);
     return {
-        text: pairs.map(([leftText, rightText]) => `${leftText} = ${rightText}`).join(and),
-        flippedText: pairs.map(([leftText, rightText]) => `${rightText} = ${leftText}`).join(and),
+        pairs,
+        text: texts.map(([leftText, rightText]) => `${leftText} = ${rightText}`).join(and),
+        flippedText: texts.map(([leftText, rightText]) => `${rightText} = ${leftText}`).join(and),
     };
 }
 

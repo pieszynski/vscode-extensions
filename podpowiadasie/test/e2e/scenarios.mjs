@@ -106,7 +106,7 @@ export const scenarios = {
   },
   async shorthand({ ready, state, focus, clear, type, typeLines, w, check, sleep, until, shot }) {
     /** Entries of the open list, with * at the selected one. */
-    const rows = async (n = 6) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
+    const rows = async (n = 8) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
     const first = async (re, ms = 4000) => { const found = await until(async () => re.test((await rows(1))[0] ?? ""), ms); return !!found; };
     const text = async () => (await state()).text, open = async () => (await state()).dropdown;
     await ready(); await focus(); await clear();
@@ -119,6 +119,23 @@ export const scenarios = {
     await type("u.name", 60); await sleep(400); check("the star was selected", (await text()).startsWith("select u.name\nfrom"), await text());
     await clear(); await type("user,address", 40); check("works without stopping", await first(/^\*select … join/), await rows()); await w.keyboard.press("Tab"); await sleep(500); check("Tab after fast typing", (await text()).endsWith("on u.id = a.userid"), await text());
     await clear(); await type("user,orders", 60); check("one entry for each foreign key", await until(async () => /created_by.*updated_by/.test((await rows(2)).join()), 4000), await rows());
+    const all = async (...want) => until(async () => { const r = await rows(); return r.length === want.length && want.every((re, i) => re.test(r[i])); }, 4000);
+    await clear(); await type("user,address:", 60); check("a colon lists all statements", await all(/^\*select \*/, /^select top 30/, /^select count/, /^insert/, /^update/, /^delete/, /^merge/), await rows()); await shot("4-kinds");
+    await type("s"); await sleep(700); check("s leaves the kinds of select", await all(/^\*select \*/, /^select top 30/, /^select count/), await rows());
+    await type("5"); check("a digit leaves only top", await all(/^\*select top 5\s/), await rows()); await type("8"); check("two digits", await all(/^\*select top 58\s/), await rows());
+    await w.keyboard.press("Tab"); await sleep(500); check("Tab writes top 58", (await text()) === "select top 58 *\nfrom [user] u\njoin address a on u.id = a.userid", await text());
+    await type("u.name", 60); await sleep(400); check("the star was selected after top", (await text()).startsWith("select top 58 u.name\nfrom"), await text());
+    await clear(); await type("user, address:sc", 30); check("sc after fast typing, with a space after the comma", await all(/^\*select count/), await rows()); await w.keyboard.press("Tab"); await sleep(500); check("Tab writes count", (await text()) === "select count(*)\nfrom [user] u\njoin address a on u.id = a.userid", await text());
+    await clear(); await type("address,user:i", 40); check("insert", await all(/^\*insert\s/), await rows()); await shot("5-insert"); await w.keyboard.press("Tab"); await sleep(500); await type("7"); await w.keyboard.press("Tab"); await sleep(200); await type("8"); await sleep(300);
+    check("Tab moves through the values of insert", (await text()) === "insert into address (id, userid, street)\nselect 7, u.id, 8\nfrom [user] u", await text());
+    await clear(); await type("address,user:u", 40); check("update", await all(/^\*update\s/), await rows()); await w.keyboard.press("Tab"); await sleep(500); await type("street = 1"); await w.keyboard.press("Tab"); await sleep(200); await type("u.id = 2"); await sleep(300);
+    check("Tab moves from set to where", (await text()) === "update a\nset street = 1\nfrom address a\njoin [user] u on a.userid = u.id\nwhere u.id = 2", await text());
+    await clear(); await type("order_line,shipment:m", 40); check("merge", await all(/^\*merge.*ol\.order_id = s\.order_id/, /^merge.*on …/), await rows()); await shot("6-merge"); await w.keyboard.press("Tab"); await sleep(500);
+    check("Tab writes merge", (await text()) === "merge into order_line as ol\nusing shipment as s on ol.order_id = s.order_id and ol.line_no = s.line_no\nwhen not matched then\n    insert (order_id, line_no) values (s.order_id, s.line_no);", await text());
+    await clear(); await type("address:d", 40); check("delete", await all(/^\*delete\s/), await rows()); await w.keyboard.press("Tab"); await sleep(500); await type("id = 3"); await sleep(300); check("the cursor is after where", (await text()) === "delete from address\nwhere id = 3", await text());
+    await clear(); await type("us"); await first(/^\*user/); await w.keyboard.press("Tab"); await first(/^\*select … from/); await type(":"); check("a colon after a table from the list", await all(/^\*select \*/, /^select top 30/, /^select count/, /^insert/, /^update/, /^delete/), await rows());
+    await w.keyboard.press("Escape"); await sleep(300); await type("s"); await sleep(900); check("Escape keeps the kinds closed", !(await open()), await rows());
+    for (const t of ["retry:", "user::", "user:x"]) { await clear(); await type(t, 60); await sleep(1000); check("no list after " + t, !(await open()), await rows()); }
     await clear(); await type("us"); await first(/user/); await w.keyboard.press("Escape"); await sleep(300); await type("e"); await sleep(900); check("Escape keeps it closed", !(await open()), await rows());
     for (const t of ["select", "sh", "select * from us", "select a."]) { await clear(); await type(t, 90); await sleep(1100); console.log("list after", JSON.stringify(t), JSON.stringify(await rows(3))); }
     await clear(); await type("select * from us"); await sleep(1100); check("quiet elsewhere", !(await open()), await rows());
@@ -126,6 +143,22 @@ export const scenarios = {
     await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
     const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
     check("the command turns automatic lists on", await toggle()); check("and off again", !(await toggle()));
+  },
+  // Needs no connection.
+  async insert({ state, focus, clear, type, typeLines, w, check, sleep, until, shot, settings, save }) {
+    /** The hint is drawn by CSS, so it isn't in the text. */
+    const hint = () => w.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line span")].map((e) => getComputedStyle(e, "::after").content).filter((c) => c && c !== "none" && c !== "normal").map((c) => c.replace(/^"|"$/g, "")).join("|"));
+    const shows = (name) => until(async () => (await hint()) === name, 3000);
+    await focus(); await clear(); await typeLines("insert into [user] (id, name, [birth date])\nvalues ("); check("first column", await shows("id"), await hint());
+    await type("5"); check("still there after a value", await shows("id"), await hint()); await shot("filled"); await type(","); check("second column", await shows("name"), await hint()); await shot("hint");
+    const box = await w.evaluate(() => { const span = [...document.querySelectorAll(".monaco-editor .view-line span")].find((e) => /name/.test(getComputedStyle(e, "::after").content)); const c = document.querySelector(".monaco-editor .cursor").getBoundingClientRect(), r = span.getBoundingClientRect(); return { cursor: c.left, hintStart: r.left, hintEnd: r.right }; });
+    check("the cursor is in front of the hint", Math.abs(box.cursor - box.hintStart) < 4, box);
+    await type("'a, b', "); check("a comma in a string doesn't count", await shows("birth date"), await hint());
+    await w.keyboard.press("Tab"); await sleep(300); check("Tab doesn't write the name", !(await state()).text.includes("birth date", 50), (await state()).text);
+    await w.keyboard.press("ControlOrMeta+ArrowLeft"); await w.keyboard.press("ArrowLeft"); await w.keyboard.press("ArrowLeft"); await w.keyboard.press("ArrowLeft"); check("moving into a filled value", await shows("name"), await hint()); await shot("inside");
+    await w.keyboard.press("ArrowUp"); check("gone when the cursor leaves", await shows(""), await hint());
+    await clear(); await typeLines("insert into [user] (id, name)\nselect 1, "); check("select list", await shows("name"), await hint());
+    settings["podpowiadasie.insert.enabled"] = false; save(); check("setting off", await shows(""), await hint());
   },
   // The file stays connected to master, because nothing here runs the script.
   async use({ connect, connected, allow, waitBar, bar, state, ghost, focus, clear, type, typeLines, clickAfter, w, check, sleep, shot, Q }) {

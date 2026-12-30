@@ -79,6 +79,11 @@
           "default": true,
           "description": "%configuration.shorthand.enabled%"
         },
+        "podpowiadasie.insert.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%configuration.insert.enabled%"
+        },
         "podpowiadasie.schemaCheckInterval": {
           "type": "number",
           "default": 5,

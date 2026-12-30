@@ -1,8 +1,12 @@
 import { isRegularIdentifier, quoteIdentifier } from "./identifiers.ts";
+import type { JoinCompletion, JoinCondition } from "./joinCompletion.ts";
+import { findOperations, PLAIN_SELECT, toSnippet, toText } from "./statements.ts";
+import type { Join, Joins, Source } from "./statements.ts";
 import { scanUntil, unquote } from "./tokenizer.ts";
-import type { CompletionModule, SchemaIndex, Table, TableRef } from "./types.ts";
+import type { SchemaIndex, Table, TableRef } from "./types.ts";
 
 // `user,address` on a line of its own turns into a SELECT that joins both tables. No T-SQL statement starts like this.
+// `user,address:` lists the statements for these tables, and letters after the colon filter them.
 
 /** The shorthand up to the cursor. */
 export interface Shorthand {
@@ -13,6 +17,10 @@ export interface Shorthand {
     /** Parts of the name being typed, empty right after a comma. The last part is empty after a dot. */
     readonly typed: readonly string[];
     readonly typedStart: number;
+    /** What follows the colon, e.g. "s58". Undefined without a colon. */
+    readonly operation?: string;
+    /** Everything from `start` to the cursor, as written. */
+    readonly text: string;
     /** Database of the last USE statement above, see SqlContext. */
     readonly database?: string;
 }
@@ -31,7 +39,8 @@ export interface ListEntry {
     readonly snippet?: string;
 }
 
-const NAMES_ONLY = /^[ \t]*[\p{L}_["][\p{L}\p{Nd}_@#$.,[\]" \t]*$/u;
+/** Names, then an optional operation. A double colon, as in `geography::Point`, doesn't match. */
+const SHORTHAND_LINE = /^[ \t]*[\p{L}_["][\p{L}\p{Nd}_@#$.,[\]" \t]*(?::(?<operation>[a-z]*\d*))?$/iu;
 
 // A finished keyword is never the start of a table name, so that Enter after GO or BEGIN gives a new line.
 const STATEMENT_WORDS = new Set(
@@ -53,10 +62,13 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
     const lineEnd = sql.indexOf("\n", offset);
     const after = sql.slice(offset, lineEnd < 0 ? undefined : lineEnd);
     // Checked before the slower scan, because this runs on every key press.
-    if (after.trim() !== "" || !NAMES_ONLY.test(sql.slice(lineStart, offset))) {
+    const line = after.trim() === "" ? SHORTHAND_LINE.exec(sql.slice(lineStart, offset)) : null;
+    if (!line) {
         return undefined;
     }
-    const { tokens, inComment, database } = scanUntil(sql, offset);
+    const operation = line.groups?.operation;
+    const namesEnd = operation === undefined ? offset : offset - operation.length - 1;
+    const { tokens, inComment, database } = scanUntil(sql, namesEnd);
     const first = tokens.findIndex((token) => token.end > lineStart);
     const start = tokens[first]?.start ?? -1;
     if (inComment || start < lineStart || (first > 0 && !startsNewBlock(sql, lineStart, start))) {
@@ -65,12 +77,12 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
 
     const tables: string[][] = [];
     let typed: string[] = [];
-    let typedStart = offset;
+    let typedStart = namesEnd;
     let needsName = true;
     for (const token of tokens.slice(first)) {
         const text = sql.slice(token.start, token.end);
         if (token.kind === "word" || token.kind === "name") {
-            if (!needsName || token.end > offset) {
+            if (!needsName || token.end > namesEnd) {
                 return undefined;
             }
             typedStart = typed.length === 0 ? token.start : typedStart;
@@ -81,7 +93,7 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
         } else if (text === "," && !needsName) {
             tables.push(typed);
             typed = [];
-            typedStart = offset;
+            typedStart = namesEnd;
             needsName = true;
         } else {
             return undefined;
@@ -91,10 +103,22 @@ export function readShorthand(sql: string, offset: number): Shorthand | undefine
         typed.push("");
     }
     // In `user |` the name is finished, but there is no comma.
-    if (!needsName && tokens.at(-1)?.end !== offset) {
+    if (!needsName && tokens.at(-1)?.end !== namesEnd) {
         return undefined;
     }
-    return { start, tables, typed, typedStart, ...(database === undefined ? {} : { database }) };
+    // An operation needs finished names.
+    if (needsName && operation !== undefined) {
+        return undefined;
+    }
+    return {
+        start,
+        tables,
+        typed,
+        typedStart,
+        text: sql.slice(start, offset),
+        ...(operation === undefined ? {} : { operation }),
+        ...(database === undefined ? {} : { database }),
+    };
 }
 
 /** True after an empty line, if the line isn't indented. Then it doesn't continue the statement above. */
@@ -103,84 +127,65 @@ function startsNewBlock(sql: string, lineStart: number, start: number): boolean 
 }
 
 /** Whole queries first, then tables: related ones, then the rest. `join` finds the join conditions. */
-export function completeShorthand(shorthand: Shorthand, schema: SchemaIndex, join: CompletionModule): ListEntry[] {
-    const { tables, typed } = shorthand;
-    if (tables.length === 0 && typed.length === 1 && STATEMENT_WORDS.has((typed[0] ?? "").toLowerCase())) {
+export function completeShorthand(shorthand: Shorthand, schema: SchemaIndex, join: JoinCompletion): ListEntry[] {
+    const { tables, typed, operation } = shorthand;
+    const isOneWord = operation === undefined && tables.length === 0 && typed.length === 1;
+    if (isOneWord && STATEMENT_WORDS.has((typed[0] ?? "").toLowerCase())) {
         return [];
     }
     const earlier = tables.map((nameParts) => schema.findTable(nameParts));
     if (!earlier.every((table) => table !== undefined)) {
         return [];
     }
-    return [...queryEntries(shorthand, earlier, schema, join), ...tableEntries(shorthand, earlier, schema, join)];
-}
-
-/** A table with its place in the query. */
-interface Source {
-    /** As written in FROM, e.g. `[user]` or `sales.invoice`. */
-    readonly name: string;
-    readonly alias: string;
-    readonly ref: TableRef;
+    const queries = queryEntries(shorthand, earlier, schema, join);
+    return operation === undefined ? [...queries, ...tableEntries(shorthand, earlier, schema, join)] : queries;
 }
 
 function queryEntries(
-    { start, tables, typed }: Shorthand,
+    { start, tables, typed, operation, text: written }: Shorthand,
     earlier: readonly Table[],
     schema: SchemaIndex,
-    join: CompletionModule,
+    join: JoinCompletion,
 ): ListEntry[] {
     const last = schema.findTable(typed);
-    if (!last) {
+    const all = operation === undefined ? [PLAIN_SELECT] : findOperations(operation);
+    const operations = all.filter(({ tableCounts }) => tableCounts?.includes(earlier.length + 1) ?? true);
+    if (!last || operations.length === 0) {
         return [];
     }
     const nameParts = [...tables, typed];
     const sources = addAliases([...earlier, last], (table, i) =>
         nameParts[i]?.length === 2 ? fullName(table) : shortName(table, schema),
     );
-    const filterText = nameParts.map((parts) => parts.join(".")).join(",");
-    return joinOrders(sources, schema, join).map((joins) => {
-        const [from, ...rest] = joins;
-        const conditions = rest.map(({ condition }) => condition ?? "…");
-        const write = (escape: (text: string) => string, columns: string, missing: () => string) =>
-            [
-                `select ${columns}`,
-                `from ${escape(`${from?.source.name} ${from?.source.alias}`)}`,
-                ...rest.map(
-                    ({ source, condition }) =>
-                        `join ${escape(`${source.name} ${source.alias}`)} on ` +
-                        (condition === undefined ? missing() : escape(condition)),
-                ),
-            ].join("\n");
-        let tabStop = 1;
-        return {
-            label: rest.length === 0 ? "select … from" : "select … join",
-            detail: rest.length === 0 ? `${from?.source.name}` : conditions.join(", "),
-            start,
-            filterText,
-            text: write((text) => text, "*", () => "…"),
-            snippet: `${write(escapeSnippet, "${1:*}", () => `$${++tabStop}`)}$0`,
-        };
-    });
-}
-
-interface Join {
-    readonly source: Source;
-    /** Undefined for the first table, and if no relation was found. */
-    readonly condition?: string;
+    // Every operation with the best joins comes first.
+    const entries = joinOrders(sources, schema, join).flatMap((joins) =>
+        operations.flatMap(({ label, write }) =>
+            write(joins).map(({ parts, detail }): ListEntry => ({
+                label: label ?? (joins.length === 1 ? "select … from" : "select … join"),
+                detail,
+                start,
+                // The list must show all of these, so it has to match whatever the user wrote, e.g. a space after a comma.
+                filterText: written,
+                text: toText(parts),
+                snippet: toSnippet(parts),
+            })),
+        ),
+    );
+    // INSERT and MERGE can be the same for two joins.
+    return entries.filter(({ text }, i) => entries.findIndex((entry) => entry.text === text) === i);
 }
 
 /**
  * The query with its best conditions, then versions that differ in one of them. Tables without a relation to the ones
  * before them are moved back until there is one.
  */
-function joinOrders(sources: readonly Source[], schema: SchemaIndex, join: CompletionModule): Join[][] {
-    const [first, ...waiting] = sources;
+function joinOrders([first, ...waiting]: readonly Source[], schema: SchemaIndex, join: JoinCompletion): Joins[] {
     if (!first) {
         return [];
     }
     const joined: Source[] = [first];
-    const best: Join[] = [{ source: first }];
-    const choices: string[][] = [[]];
+    const best: Join[] = [];
+    const choices: JoinCondition[][] = [];
     while (waiting.length > 0) {
         const found = waiting.map((source) => findConditions(joined, source, schema, join));
         const next = Math.max(0, found.findIndex((conditions) => conditions.length > 0));
@@ -195,34 +200,27 @@ function joinOrders(sources: readonly Source[], schema: SchemaIndex, join: Compl
     const versions = choices.flatMap((others, i) =>
         others.map((condition) => best.map((item, k) => (k === i ? { ...item, condition } : item))),
     );
-    return [best, ...versions].slice(0, MAX_QUERIES);
+    return [best, ...versions].slice(0, MAX_QUERIES).map((rest): Joins => [{ source: first }, ...rest]);
 }
 
 function findConditions(
     left: readonly Source[],
     right: Source,
     schema: SchemaIndex,
-    join: CompletionModule,
-): readonly string[] {
-    return join.complete(
-        {
-            kind: "on",
-            left: left.map(({ ref }) => ref),
-            right: [right.ref],
-            keyword: "on",
-            typed: "",
-            needsSpace: false,
-            followedByCondition: false,
-        },
-        schema,
-    );
+    join: JoinCompletion,
+): JoinCondition[] {
+    return join.findConditions(left.map(toRef), toRef(right), schema);
+}
+
+function toRef({ alias, table }: Source): TableRef {
+    return { nameParts: [table.schema, table.name], refText: alias, supported: true };
 }
 
 function tableEntries(
     { typed, typedStart }: Shorthand,
     earlier: readonly Table[],
     schema: SchemaIndex,
-    join: CompletionModule,
+    join: JoinCompletion,
 ): ListEntry[] {
     const [schemaName, prefix] = typed.length === 2 ? [typed[0]?.toLowerCase(), typed[1]] : [undefined, typed[0]];
     const start = (prefix ?? "").toLowerCase();
@@ -246,7 +244,7 @@ function tableEntries(
             source && sources.length > 0 && i < MAX_RELATION_CHECKS ? findConditions(sources, source, schema, join) : [];
         const entry = {
             label: text,
-            detail: condition ?? "",
+            detail: condition?.text ?? "",
             start: typedStart,
             filterText: schemaName === undefined ? table.name : `${table.schema}.${table.name}`,
             text,
@@ -282,8 +280,7 @@ function addAliases(tables: readonly Table[], nameOf: (table: Table, i: number) 
             alias = `${base}${n}`;
         }
         taken.add(alias);
-        const ref = { nameParts: [table.schema, table.name], refText: alias, supported: true };
-        return { name: nameOf(table, i), alias, ref };
+        return { name: nameOf(table, i), alias, table };
     });
 }
 
@@ -291,8 +288,4 @@ function addAliases(tables: readonly Table[], nameOf: (table: Table, i: number) 
 function initials(name: string): string {
     const words = name.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1 ").match(/\p{L}[\p{L}\p{Nd}]*/gu) ?? [];
     return words.map((word) => [...word][0]?.toLowerCase()).join("") || "t";
-}
-
-function escapeSnippet(text: string): string {
-    return text.replace(/[\\$}]/g, "\\$&");
 }
