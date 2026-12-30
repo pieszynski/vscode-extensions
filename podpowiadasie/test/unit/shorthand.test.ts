@@ -362,6 +362,36 @@ describe("merge", () => {
     });
 });
 
+test("general names count if the second table holds the same rows", () => {
+    const columns = "product_id* int, name nvarchar, status int, price int";
+    for (const importColumns of [columns, columns.replace("*", "")]) {
+        const schema = database([table("product", columns), table("product_import", importColumns)]);
+        assert.equal(
+            queries("product,product_import:m", schema)[0],
+            "merge into product as p\nusing product_import as pi on p.product_id = pi.product_id" +
+                "\nwhen matched then\n    update set name = pi.name, status = pi.status, price = pi.price" +
+                "\nwhen not matched then\n    insert (product_id, name, status, price)" +
+                " values (pi.product_id, pi.name, pi.status, pi.price);",
+        );
+    }
+    // The status of an order isn't the status of the customer.
+    const related = database([
+        table("customer", "customer_id* int, status int"),
+        table("orders", "order_id* int, customer_id int, status int"),
+    ]);
+    assert.ok(queries("customer,orders:m", related)[0]?.includes("on c.customer_id = o.customer_id"));
+    assert.ok(!queries("customer,orders:m", related)[0]?.includes("status"));
+});
+
+test("general names of related tables don't count with name matching off either", () => {
+    const off = createJoinCompletion({ nameMatching: false });
+    const texts = (sql: string): string[] =>
+        completeShorthand(readShorthand(sql, sql.length)!, createSchemaIndex(withoutAddressKey), off).map(({ text }) => text);
+    assert.equal(texts("address,user:i")[0], "insert into address (id, userid, street)\nselect …, …, …\nfrom [user] u");
+    // Only the entry where the user writes the condition.
+    assert.equal(texts("user,address:m").length, 1);
+});
+
 test("is fast with 5,000 tables", () => {
     const tables = Array.from({ length: 5000 }, (_, i) => table(`table_${i}`, `id* int, table_${i >> 1}_id int, note int`));
     const keys = tables.slice(1).map((_, i) => foreignKey(`table_${i + 1}(table_${(i + 1) >> 1}_id)`, `table_${(i + 1) >> 1}(id)`));

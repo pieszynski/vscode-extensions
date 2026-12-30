@@ -170,7 +170,8 @@ Tables go on the left of the colon, the operation on the right. `▮` marks wher
 - `merge` writes only columns that both tables have, by the same names as `insert` below. It never updates the primary key or the columns it matches on, and leaves out `when matched` if nothing else is left.
 - `insert` from another table fills in what it can and leaves the rest empty:
   - If the tables are related, the columns of the join condition, and columns with the same specific name. Generic names such as `id` or `name` don't count, as in section 5.1, because `address.id` isn't `user.id`.
-  - If they aren't related, as with an import table, all columns with the same name.
+  - If they aren't related, as with an import table, all columns with the same name. Tables count as related by their column names even if `join.nameMatching` is off.
+  - A table with a whole key of the first one, and no other primary key, counts as an import table even if section 5.1 finds a condition. If its key has only generic names, such as `id`, it doesn't.
   - Names are compared without case and underscores.
 - `merge` never deletes rows. The user can add `when not matched by source`.
 - Columns that can't be written, such as identity, computed and `rowversion` columns, are left out of `insert` and `merge`. A table with nothing else gets `insert into ... default values`.

@@ -47,7 +47,7 @@ Add a colon to choose another statement. Letters after it narrow down the list:
 
 The first table is the one that changes. `set` and `where` are left empty, so an unfinished `update` or `delete` is a syntax error and changes nothing.
 
-For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted.
+For `merge`, the list has an entry for each way to find the same row in both tables: the primary key, every other unique key, and an empty condition for you to write. Only columns that both tables have are written, and no rows are deleted. If the second table looks related rather than a copy, for example an import table with an ID column of its own, general names such as `name` or `status` are left out, so check the columns.
 
 ## Column names in INSERT
 

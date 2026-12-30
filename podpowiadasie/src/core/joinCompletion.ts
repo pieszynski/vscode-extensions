@@ -55,6 +55,11 @@ export function isGenericName(name: string): boolean {
     return GENERIC_NAMES.has(name);
 }
 
+/** True if the column names point to a relation, also when the user doesn't want conditions from names. */
+export function areRelatedByName(a: Table, b: Table): boolean {
+    return nameMatches(a, b).length > 0 || nameMatches(b, a).length > 0;
+}
+
 export function createJoinCompletion(options: JoinOptions): JoinCompletion {
     return {
         id: "join",
