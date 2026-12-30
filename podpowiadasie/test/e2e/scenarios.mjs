@@ -104,7 +104,7 @@ export const scenarios = {
     await clickAfter("select"); await clickAfter("join address"); await ghost(); await w.keyboard.press("Tab"); await sleep(500); check("Tab accepts", (await state()).text.includes("join address b on a.id = b.userid\nwhere"), (await state()).text);
     await clear(); await typeLines("select * from [user] a join address b on\na.id = b.userid"); await clickAfter("join address"); await sleep(900); check("nothing if there is a condition already", !(await state()).ghost, await state());
   },
-  async shorthand({ ready, state, focus, clear, type, typeLines, w, check, sleep, until, shot }) {
+  async shorthand({ ready, state, focus, clear, type, typeLines, w, check, sleep, until, shot, settings, save }) {
     /** Entries of the open list, with * at the selected one. */
     const rows = async (n = 8) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
     const first = async (re, ms = 4000) => { const found = await until(async () => re.test((await rows(1))[0] ?? ""), ms); return !!found; };
@@ -147,6 +147,7 @@ export const scenarios = {
     await clear(); await typeLines("select 1\ngo\nuser,phone"); check("below other statements", await first(/^\*select … join/), await rows()); await w.keyboard.press("Enter"); await sleep(500); check("Enter works too", (await text()).endsWith("go\nselect *\nfrom [user] u\njoin phone p on u.id = p.userid"), await text());
     await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
     await clear(); await type("select * from [user] u join orders o on "); await sleep(600); await w.keyboard.press("Control+Space"); await first(/^\*u\.id = o\.created_by/); await w.keyboard.press("ArrowDown"); await sleep(600); await w.keyboard.press("Tab"); await sleep(400); check("the second condition from the list", (await text()).endsWith("on u.id = o.updated_by"), await text());
+    settings["editor.snippetSuggestions"] = "none"; save(); await sleep(1000); await clear(); await type("user,address", 60); check("queries with snippets turned off", await first(/^\*select … join/), await rows()); delete settings["editor.snippetSuggestions"]; save(); await sleep(1000);
     const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
     check("the command turns automatic lists on", await toggle());
     await clear(); await type("ins"); await sleep(1300); check("we don't close automatic lists", await open(), await rows());

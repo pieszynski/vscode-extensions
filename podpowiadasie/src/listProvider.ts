@@ -97,7 +97,8 @@ function shorthandItem(
     document: vscode.TextDocument,
     position: vscode.Position,
 ): vscode.CompletionItem {
-    const kind = entry.snippet ? vscode.CompletionItemKind.Snippet : vscode.CompletionItemKind.Struct;
+    // Not the kind Snippet, because users can hide those or move them to the end.
+    const kind = entry.snippet ? vscode.CompletionItemKind.Function : vscode.CompletionItemKind.Struct;
     const item = createItem(entry.label, kind, index);
     item.label = { label: entry.label, detail: entry.detail && `  ${entry.detail}`, description: "podpowiadasie" };
     item.range = new vscode.Range(document.positionAt(entry.start), position);
@@ -124,7 +125,7 @@ function joinItems(
     const range = new vscode.Range(wordStart, position);
     const typed = document.getText(range);
     return texts.map((text, i) => {
-        const item = createItem((typed + text).trim(), vscode.CompletionItemKind.Snippet, i);
+        const item = createItem((typed + text).trim(), vscode.CompletionItemKind.Function, i);
         item.label = { label: (typed + text).trim(), description: "podpowiadasie" };
         item.range = range;
         item.filterText = typed + text;
