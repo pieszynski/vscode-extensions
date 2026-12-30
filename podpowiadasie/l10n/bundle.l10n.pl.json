@@ -18,6 +18,7 @@
   "1 table": "tabele: 1",
   "{0} tables": "tabele: {0}",
   "Suggestions come from {0} ({1}). Click to refresh the database schema.": "Podpowiedzi pochodzą z bazy {0} ({1}). Kliknij, aby odświeżyć schemat bazy.",
+  "The settings of this workspace decide whether suggestion lists open in SQL files, so nothing has changed.": "O listach podpowiedzi w plikach SQL decydują ustawienia tego obszaru roboczego, więc nic się nie zmieniło.",
   "Suggestion lists now open while you type in SQL files.": "Listy podpowiedzi otwierają się teraz podczas pisania w plikach SQL.",
   "Suggestion lists in SQL files now open only with Ctrl+Space.": "Listy podpowiedzi w plikach SQL otwiera teraz tylko Ctrl+Spacja."
 }

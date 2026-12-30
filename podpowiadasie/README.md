@@ -75,7 +75,7 @@ The status bar then shows `podpowiadasie` with a tick. Hover over it to see whic
 
 * `podpowiadasie: Allow access to MSSQL connections` - needed once, and only listed until you approve
 * `podpowiadasie: Refresh database schema` - reads tables and keys again. Changes are also noticed automatically every few minutes
-* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files
+* `podpowiadasie: Turn automatic suggestion lists in SQL files on or off` - changes your VS Code settings for SQL files. It replaces your own `[sql]` values of `editor.quickSuggestions` and `editor.suggestOnTriggerCharacters`
 * `podpowiadasie.enabled` - turns all suggestions on or off
 * `podpowiadasie.join.enabled` - turns join suggestions on or off
 * `podpowiadasie.join.nameMatching` - uses column names when there is no foreign key

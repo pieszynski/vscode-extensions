@@ -1,4 +1,6 @@
 // Each scenario starts VS Code with an empty profile and two saved connections: podpowiadasie_test and master.
+import fs from "node:fs";
+import path from "node:path";
 import { Connection, Request } from "tedious";
 
 export const SERVER = "127.0.0.1", PASSWORD = "Podpowiada-Test1";
@@ -7,6 +9,15 @@ export const READY = /from \w+ \(\d+ tables?\)/;
 
 const sql = (db, text) => new Promise((ok, no) => { const c = new Connection({ server: SERVER, authentication: { type: "default", options: { userName: "sa", password: PASSWORD } }, options: { database: db, port: 1433, trustServerCertificate: true, connectTimeout: 8000, requestTimeout: 60000, appName: "podp-e2e" } });
   const rows = []; c.connect((e) => { if (e) return no(e); const r = new Request(text, (e2) => { c.close(); e2 ? no(e2) : ok(rows); }); r.on("row", (x) => rows.push(x.map((v) => v.value))); c.execSqlBatch(r); }); });
+
+/** Reads the suggestion list. */
+const listOf = (w, until) => {
+  /** Entries of the open list, with * at the selected one. */
+  const rows = async (n = 8) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
+  const first = async (re, ms = 4000) => !!(await until(async () => re.test((await rows(1))[0] ?? ""), ms));
+  const open = async () => (await w.locator(".suggest-widget.visible").count()) > 0;
+  return { rows, first, open };
+};
 
 export const scenarios = {
   // From first use to accepted suggestion, plus the dropdown
@@ -49,9 +60,10 @@ export const scenarios = {
     const DB = "podpowiadasie_e2e", drop = `if db_id('${DB}') is not null begin alter database ${DB} set single_user with rollback immediate; drop database ${DB} end`;
     await sql("master", drop); await sql("master", `create database ${DB}`);
     try {
-      await sql(DB, "create table person (id int primary key)"); settings["mssql.connections"].push(profile(3, DB)); save(); await sleep(800);
+      await sql(DB, "create table person (id int primary key); create table assets (id int primary key)"); settings["mssql.connections"].push(profile(3, DB)); save(); await sleep(800);
       await connect("podp-" + DB); await connected(DB); await allow(); await waitBar(READY, 12000); await focus();
       const J = (t) => `select * from person p join ${t} x on `;
+      await type("select 1\n\nas"); await sleep(1200); await type("\n1"); await sleep(400); check("Enter after AS is a new line", (await state()).text === "select 1\n\nas\n1", (await state()).text); await clear();
       await type(J("pet")); await sleep(600); check("unknown table gives nothing", !(await state()).ghost);
       await sql(DB, "create table pet (id int primary key, person_id int references person(id))");
       await ourItem().click(); await sleep(300); await waitBar(READY, 8000); await sleep(1200); await focus(); await clear(); await type(J("pet")); check("click refreshes the schema", (await ghost()) === "p.id = x.person_id", await state());
@@ -105,15 +117,12 @@ export const scenarios = {
     await clear(); await typeLines("select * from [user] a join address b on\na.id = b.userid"); await clickAfter("join address"); await sleep(900); check("nothing if there is a condition already", !(await state()).ghost, await state());
   },
   async shorthand({ ready, state, focus, clear, type, typeLines, w, check, sleep, until, shot, settings, save }) {
-    /** Entries of the open list, with * at the selected one. */
-    const rows = async (n = 8) => (await w.locator(".suggest-widget.visible .monaco-list-row").evaluateAll((r) => r.map((e) => (e.classList.contains("focused") ? "*" : "") + e.getAttribute("aria-label")))).slice(0, n);
-    const first = async (re, ms = 4000) => { const found = await until(async () => re.test((await rows(1))[0] ?? ""), ms); return !!found; };
-    const text = async () => (await state()).text, open = async () => (await state()).dropdown;
+    const { rows, first, open } = listOf(w, until), text = async () => (await state()).text;
     await ready(); await focus(); await clear();
     await type("us"); check("table first", await first(/^\*user,/), await rows()); await shot("1-table");
     await w.keyboard.press("Tab"); check("Tab takes the table, the query comes next", await first(/^\*select … from/), [await text(), await rows()]);
     await type(","); check("only related tables after the comma", await first(/^\*address/) && (await rows()).length === 4, await rows()); await shot("2-related");
-    await type("ad"); check("narrows down", await first(/^\*address/), await rows()); await w.keyboard.press("Tab");
+    await type("ad"); check("narrows down", await until(async () => { const r = await rows(); return r.length === 1 && /^\*address/.test(r[0]); }, 4000), await rows()); await w.keyboard.press("Tab");
     check("then the whole query", await first(/^\*select … join.*u\.id = a\.userid/), [await text(), await rows()]); await shot("3-query");
     await w.keyboard.press("Tab"); await sleep(500); check("Tab writes it", (await text()) === "select *\nfrom [user] u\njoin address a on u.id = a.userid", await text());
     await type("u.name", 60); await sleep(400); check("the star was selected", (await text()).startsWith("select u.name\nfrom"), await text());
@@ -142,16 +151,27 @@ export const scenarios = {
     await clear(); await type("address:u", 60); await first(/^\*update\s/); await w.keyboard.press("Tab"); await sleep(500); await w.keyboard.press("Control+Space"); await sleep(1500); await type("s"); await sleep(900); check("a list opened by the user stays open", await open(), await rows());
     await clear(); await w.keyboard.press("Control+Space"); await sleep(1500); await type("ad"); check("tables in a list that was already open", await first(/^\*address/), await rows());
     await clear(); await type("user,[address]", 60); check("a query after typing the brackets", await first(/^\*select … join/), await rows());
-    for (const t of ["select", "sh", "select * from us", "select a."]) { await clear(); await type(t, 90); await sleep(1100); console.log("list after", JSON.stringify(t), JSON.stringify(await rows(3))); }
+    for (const [t, opens] of [["select", false], ["sh", true], ["select * from us", false], ["select a.", false]]) { await clear(); await type(t, 90); await sleep(1100); check(`${opens ? "a" : "no"} list after ${t}`, (await open()) === opens, await rows(3)); }
     await clear(); await type("select * from us"); await sleep(1100); check("quiet elsewhere", !(await open()), await rows());
     await clear(); await typeLines("select 1\ngo\nuser,phone"); check("below other statements", await first(/^\*select … join/), await rows()); await w.keyboard.press("Enter"); await sleep(500); check("Enter works too", (await text()).endsWith("go\nselect *\nfrom [user] u\njoin phone p on u.id = p.userid"), await text());
     await clear(); await type("select * from [user] a join address b on "); await sleep(600); await w.keyboard.press("Control+Space"); check("Ctrl+Space puts our condition first", await first(/^\*a\.id = b\.userid/), await rows());
     await clear(); await type("select * from [user] u join orders o on "); await sleep(600); await w.keyboard.press("Control+Space"); await first(/^\*u\.id = o\.created_by/); await w.keyboard.press("ArrowDown"); await sleep(600); await w.keyboard.press("Tab"); await sleep(400); check("the second condition from the list", (await text()).endsWith("on u.id = o.updated_by"), await text());
     settings["editor.snippetSuggestions"] = "none"; save(); await sleep(1000); await clear(); await type("user,address", 60); check("queries with snippets turned off", await first(/^\*select … join/), await rows()); delete settings["editor.snippetSuggestions"]; save(); await sleep(1000);
-    const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); await focus(); await clear(); await type("select * from us"); await sleep(1300); return open(); };
-    check("the command turns automatic lists on", await toggle());
-    await clear(); await type("ins"); await sleep(1300); check("we don't close automatic lists", await open(), await rows());
-    check("and off again", !(await toggle()));
+  },
+  // The command that turns automatic lists on and off
+  async automatic({ ready, focus, clear, type, w, check, sleep, until, settings, save, user, ws }) {
+    const { rows, open } = listOf(w, until), file = path.join(user, "User/settings.json");
+    /** Returns the message, which Escape would close. */
+    const toggle = async () => { await focus(); await clear(); await w.keyboard.press("F1"); await sleep(400); await w.keyboard.type("Turn automatic suggestion lists"); await sleep(900); await w.keyboard.press("Enter"); await sleep(1500); return (await w.locator(".notification-toast").allTextContents()).join(); };
+    const opens = async (t = "select * from us") => { await focus(); await clear(); await type(t); await sleep(1300); return open(); };
+    await ready(); check("off by default", !(await opens()));
+    const on = await toggle(); check("the command turns them on", /now open while you type/.test(on) && (await opens()), on);
+    check("we don't close automatic lists", await opens("ins"), await rows());
+    const off = await toggle(); check("and off again", /now open only|no longer open/.test(off) && !(await opens()), off);
+    // The user's own value for all lists, in the short form.
+    settings["[sql]"] = { "editor.quickSuggestions": false }; save(); await sleep(1000); const own = await toggle(); check("on with one run, from the user's own value", /now open while you type/.test(own) && (await opens()), own);
+    fs.mkdirSync(path.join(ws, ".vscode"), { recursive: true }); fs.writeFileSync(path.join(ws, ".vscode/settings.json"), JSON.stringify({ "[sql]": { "editor.quickSuggestions": { other: "off", comments: "off", strings: "off" } } })); await sleep(1500);
+    const before = fs.readFileSync(file, "utf8"), message = await toggle(); check("says so if the workspace decides", /this workspace decide/.test(message), message); check("and leaves the user's settings alone", fs.readFileSync(file, "utf8") === before);
   },
   // Needs no connection.
   async insert({ state, focus, clear, type, typeLines, w, check, sleep, until, shot, settings, save }) {

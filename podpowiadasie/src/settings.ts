@@ -28,12 +28,18 @@ export function automaticLists(scope: vscode.ConfigurationScope): boolean {
 
 /**
  * Turns the lists that open while typing in SQL files on or off, including those of other extensions. They are off
- * by default, see configurationDefaults in package.json. Returns true if they are on now.
+ * by default, see configurationDefaults in package.json. Returns true if they are on now, or undefined if the
+ * workspace decides and nothing has changed.
  */
-export async function toggleAutomaticLists(): Promise<boolean> {
-    const editor = vscode.workspace.getConfiguration("editor", { languageId: "sql" });
-    const current = editor.get<{ other?: unknown }>("quickSuggestions");
-    const turnOn = current?.other === "off" || current?.other === false;
+export async function toggleAutomaticLists(): Promise<boolean | undefined> {
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const scope = { ...(uri && { uri }), languageId: "sql" };
+    const editor = vscode.workspace.getConfiguration("editor", scope);
+    const own = editor.inspect("quickSuggestions");
+    if (own?.workspaceLanguageValue !== undefined || own?.workspaceFolderLanguageValue !== undefined) {
+        return undefined;
+    }
+    const turnOn = !automaticLists(scope);
     const set = (name: string, value: unknown) =>
         editor.update(name, turnOn ? value : undefined, vscode.ConfigurationTarget.Global, true);
     await set("quickSuggestions", { other: "on", comments: "off", strings: "off" });
